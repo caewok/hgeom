@@ -79,6 +79,19 @@ if ( !Object.hasOwn(Number.prototype, "strictlyGreaterThan") )  Object.definePro
 if ( !Object.hasOwn(Number.prototype, "between") )  Object.defineProperty(Number.prototype, "between", { value: between, configurable: true });
 if ( !Object.hasOwn(Number.prototype, "almostBetween") ) Object.defineProperty(Number.prototype, "almostBetween", { value: almostBetween, configurable: true });
 
+/**
+ * If the distance to the nearest integer is smaller than epsilon, snap it to that integer.
+ * Otherwise, does not modify the number.
+ * @param {number} num
+ * @param {number} [epsilon=1e-08]
+ * @returns {number}
+ */
+function snapToInteger(num, epsilon = 1e-08) {
+  const nearestInt = Math.round(num);
+  return Math.abs(num - nearestInt) < epsilon ? nearestInt : num
+}
+
+
 // ----- NOTE: PIXI helpers ----- //
 
 /**

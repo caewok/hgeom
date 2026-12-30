@@ -3,9 +3,10 @@
 export { BufferManager, Pool, PoolableMixin } from "./utils/Pool.js";
 
 // Abstract is without pooling, HPoint is with pooling.
-export { HPointAbstract, HPoint } from "./HPointAbstract.js";
-export { HPoint2dAbstract, HPoint2d } from "./2d/HPoint2d.js";
-export { HPoint3dAbstract, HPoint3d } from "./3d/HPoint3d.js";
+// export { HPointAbstract, HPoint } from "./HPointAbstract.js";
+// export { HPoint2dAbstract, HPoint2d } from "./2d/HPoint2d.js";
+// export { HPoint3dAbstract, HPoint3d } from "./3d/HPoint3d.js";
+/*
 export {
   MatrixAbstract,
   MatrixAbstract3x3,
@@ -14,8 +15,12 @@ export {
   Matrix3x3,
   Matrix4x4,
   } from "./Matrix.js";
+*/
 
 export * as bench from "./utils/_module.mjs";
+
+export * from "./Point3d.js";
+export * as benchPoints from "./utils/bench_points.js";
 
 /*
 export { Matrix } from "./Matrix.js";

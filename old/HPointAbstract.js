@@ -741,7 +741,7 @@ export class HPointAbstract extends ArrayBackedAbstract {
    * @returns {this}
    */
   cMultiply(other) {
-    // [3,6,3] * [2,4,2] = [1,2,1] * [1,2,1] = [1, 4,1]
+    // [3,6,3] * [2,4,2] = [1,2,1] * [1,2,1] = [1, 4,1] = [6, 24, 6]
     // w === w', w > 0: [x, y, w] * [x', y', w] = [x/w * x'/w, y/w * y'/w, 1] = [x*x', y*y', w*w]
     // w, w' > 0: [x, y, w] * [x', y', w'] = [x/w * x'/w', y/w * y'/w', 1] = [x*x', y*y', w*w']
 
@@ -979,8 +979,8 @@ export class HPointAbstract extends ArrayBackedAbstract {
   /**
    * Cross two axes of two points
    * E.g., p1.x * p2.y - p2.x * p1.y or equally, p1.x * p2.y - p1.y * p2.x.
-   * @param {HHPointAbstract} p1
-   * @param {HHPointAbstract} p2
+   * @param {HPointAbstract} p1
+   * @param {HPointAbstract} p2
    * @param {number} idx1               First axis
    * @param {number} idx2               Second axis
    * @returns {number}
