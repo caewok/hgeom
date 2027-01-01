@@ -9,6 +9,8 @@ import { snapToInteger } from "../util.js";
 
 export class HPoint2d {
 
+  static STRIDE = 3; // For x, y, w.
+
   /** @type {number} */
   _offset = 0;
 
@@ -51,7 +53,7 @@ export class HPoint2d {
   /** @type {number} */
   set w(value) { this._w = value; }
 
-  constructor(buff = new Array(3), off = 0) {
+  constructor(buff = new Array(this.constructor.STRIDE), off = 0) {
     this._offset = off;
     this._buffer = buff;
   }
@@ -64,7 +66,7 @@ export class HPoint2d {
    * @returns {this}
    */
   bind(n = 0) {
-    this._offset += (n * 3);
+    this._offset += (n * this.constructor.STRIDE);
     return this;
   }
 
@@ -98,6 +100,32 @@ export class HPoint2d {
     };
   }
 
+  /**
+   * Iterate over this point's buffer.
+   * @param {number} [start=0]                  Typically should be multiple of STRIDE
+   * @param {number} [end=this.buffer.length]
+   * @yields {this}
+   */
+  *iterateOverBufferIndices(start = 0, end = this.buffer.length) {
+    for ( let i = start; i < end; i += this.constructor.STRIDE ) {
+      this._offset = i;
+      yield this;
+    }
+  }
+
+  /**
+   * Iterate over this point's buffer.
+   * @param {number} [start=0]                  Typically should be multiple of STRIDE
+   * @param {number} [end=this.buffer.length]
+   * @yields {this}
+   */
+  *iterateOverBufferPoints(startN = 0, endN = this.buffer.length / this.constructor.STRIDE) {
+    for ( let n = startN; n < endN; n += 1 ) {
+      this.bind(n);
+      yield this;
+    }
+  }
+
   // ----- NOTE: Boolean tests ----- //
 
   /** @type {boolean} */
@@ -124,6 +152,8 @@ export class HPoint2d {
     this._w = w;
     return this;
   }
+
+
 
   /**
    * Create a new point with the same values as this.
@@ -199,8 +229,8 @@ export class HPoint2d {
    * @param {boolean} [createClass=true]    Also build the point class pointing to the first?
    * @returns {HPoint2d|Array|Float64Array|Float32Array}
    */
-  static createNArray(n, bufferClass = Array, createClass = true) {
-    const buffer = new bufferClass(n * 3);
+  static createNBuffer(n, bufferClass = Array, createClass = true) {
+    const buffer = new bufferClass(n * this.constructor.STRIDE);
     if ( createClass ) return new this(buffer);
     return buffer;
   }
@@ -212,9 +242,10 @@ export class HPoint2d {
    * @returns {HPoint3d[]}
    */
   static createN(n, bufferClass=Array) {
-    const buffer = new bufferClass(n * 3);
+    const stride = this.constructor.STRIDE;
+    const buffer = new bufferClass(n * stride);
     const out = Array(n);
-    for ( let i = 0; i < n; i += 1 ) out[i] = new this(buffer, i * 3);
+    for ( let i = 0; i < n; i += 1 ) out[i] = new this(buffer, i * stride);
     return out;
   }
 
@@ -320,7 +351,7 @@ export class HPoint2d {
    * @returns {this}
    */
   zero() {
-    this._buffer.fill(0, this._offset, this._offset + 3);
+    this._buffer.fill(0, this._offset, this._offset + this.constructor.STRIDE);
     return this;
   }
 
@@ -329,7 +360,7 @@ export class HPoint2d {
    * @returns {this}
    */
   ones() {
-    this._buffer.fill(1, this._offset, this._offset + 3);
+    this._buffer.fill(1, this._offset, this._offset + this.constructor.STRIDE);
     return this;
   }
 
@@ -343,7 +374,7 @@ export class HPoint2d {
     const a = this._buffer;
     const scale = (max - min) + min;
     const off = this._offset;
-    for ( let i = 0; i < 3; i += 1 ) a[off + i] = Math.random() * scale;
+    for ( let i = 0; i < this.constructor.STRIDE; i += 1 ) a[off + i] = Math.random() * scale;
     return this;
   }
 
@@ -354,7 +385,7 @@ export class HPoint2d {
   isFinite() {
     const a = this._buffer;
     const off = this._offset;
-    for ( let i = 0; i < 3; i += 1 ) {
+    for ( let i = 0; i < this.constructor.STRIDE; i += 1 ) {
       if ( !Number.isFinite(a[off + i]) ) return false;
     }
     return true;
@@ -369,7 +400,7 @@ export class HPoint2d {
   makeFinite(min = -1e06, max = 1e06) {
     const a = this._buffer;
     const off = this._offset;
-    for ( let i = 0; i < 3; i += 1 ) {
+    for ( let i = 0; i < this.constructor.STRIDE; i += 1 ) {
       a[off + i] = Math.min(a[off + i], max);
       a[off + i] = Math.max(a[off + i], min);
     }
@@ -384,7 +415,7 @@ export class HPoint2d {
   snapToInteger(epsilon = EPSILON) {
     const a = this._buffer;
     const off = this._offset;
-    for ( let i = 0; i < 3; i += 1 ) a[off + i] = snapToInteger(a[off + i], epsilon);
+    for ( let i = 0; i < this.constructor.STRIDE; i += 1 ) a[off + i] = snapToInteger(a[off + i], epsilon);
     return this;
   }
 
@@ -569,6 +600,28 @@ export class HPoint2d {
    */
   cAlmostEqual(other, epsilon = EPSILON) {
     Point2dUtils.cAdd(this._buffer, this._offset, other._buffer, other._offset, epsilon);
+    return this;
+  }
+
+  /**
+   * Cartesian minimum.
+   * If w > 1, adjusts points to greatest common denominator. Handles negative w.
+   * @param {HPoint2d} other
+   * @returns {this}
+   */
+  cMin(other) {
+    Point2dUtils.cMin(this._buffer, this._offset, other._buffer, other._offset);
+    return this;
+  }
+
+  /**
+   * Cartesian minimum.
+   * If w > 1, adjusts points to greatest common denominator. Handles negative w.
+   * @param {HPoint2d} other
+   * @returns {this}
+   */
+  cMax(other) {
+    Point2dUtils.cMax(this._buffer, this._offset, other._buffer, other._offset);
     return this;
   }
 
