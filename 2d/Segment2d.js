@@ -4,7 +4,7 @@
 "use strict";
 
 import { HPoint2d } from "./HPoint2d.js";
-import { Line2d } from "./Line2d.js";
+import { HLine2d } from "./Line2d.js";
 
 const scratch = HPoint2d.createN(5);
 
@@ -28,10 +28,10 @@ export class Segment2d {
     this.direction = direction;
   }
 
-  /** @type {Line2d} */
+  /** @type {HLine2d} */
   get line() {
     // For the line, the exact endpoint is irrelevant so long as it is on the line and not equal to a.
-    return Line2d.fromPoints(this.origin, this.origin.clone(scratch[0]).add(dir));
+    return HLine2d.fromPoints(this.origin, this.origin.clone(scratch[0]).add(this.direction));
   }
 
   /** @type {HPoint2d<Point>} */
@@ -60,9 +60,9 @@ export class Segment2d {
    * @returns {this}
    */
   normalize() {
-    if ( t === 1 ) return;
+    if ( this.t === 1 ) return;
     const tmpB = this._tmpB();
-    this.t = HPoint.distanceBetween(this.a, tmpB);
+    this.t = HPoint2d.distanceBetween(this.a, tmpB);
     this.direction.normalize();
     return this;
   }
@@ -72,7 +72,7 @@ export class Segment2d {
    * @returns {this}
    */
   unnormalize() {
-    if ( t !== 1 ) return;
+    if ( this.t !== 1 ) return;
     this.direction.multiplyScalar(this.t);
     this.t = 1;
     return this;
@@ -110,7 +110,7 @@ export class Segment2d {
 
   /**
    * Does this segment intersect a line?
-   * @param {Line2d} line
+   * @param {HLine2d} line
    * @returns {boolean}
    */
   lineIntersects(line) {
@@ -170,19 +170,17 @@ export class Segment2d {
     const l2 = other.line;
 
     // Test a and b against other line. See lineIntersects.
-    const l2 = other.line;
     const dotA = l2.dot(this.a);
     const dotB = l2.dot(this.b);
-    const sideA = dotA * Math.sign(a.w);
-    const sideB = dotB * Math.sign(b.w);
+    const sideA = dotA * Math.sign(this.a.w);
+    const sideB = dotB * Math.sign(this.b.w);
     if ( (sideA * sideB) > 0 ) return null;
 
     // Test c and d against this line. See lineIntersects.
-    const l1 = this.line;
     const dotC = l1.dot(other.a);
     const dotD = l1.dot(other.b);
-    const sideC = dotC * Math.sign(a.w);
-    const sideD = dotD * Math.sign(b.w);
+    const sideC = dotC * Math.sign(other.a.w);
+    const sideD = dotD * Math.sign(other.b.w);
     if ( (sideC * sideD) > 0 ) return null;
 
     // Calculate parametric t (along a -> b).
@@ -193,7 +191,7 @@ export class Segment2d {
 
 /**
  * Helper to get the side value for testing intersection of a line against a segment.
- * @param {Line2d} line
+ * @param {HLine2d} line
  * @param {HPoint2d} a
  * @returns {number}
  */

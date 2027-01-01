@@ -4,9 +4,7 @@
 "use strict";
 
 import { HPoint2d } from "./HPoint2d.js";
-import { Line2d } from "./Line2d.js";
-
-const scratch = HPoint2d.createN(5);
+import { HLine2d } from "./Line2d.js";
 
 /**
  * 2d segment represented as two endpoints.
@@ -18,7 +16,7 @@ export class Edge2d {
   /** @type {HPoint2d} */
   a;
 
-  /** typeof {HPoint2d} */
+  /** @typeof {HPoint2d} */
   b;
 
   constructor(a, b) {
@@ -27,14 +25,14 @@ export class Edge2d {
   }
 
   /** @type {HPoint2d<Point>} */
-  get origin() { return a; }
+  get origin() { return this.a; }
 
   /** @type {HPoint2d<Vector>} Not normalized. */
-  get direction() { return b.clone().subtract(a); }
+  get direction() { return this.b.clone().subtract(this.a); }
 
-  /** @type {Line2d} */
+  /** @type {HLine2d} */
   get line() {
-    return Line2d.fromPoints(this.a, this.b);
+    return HLine2d.fromPoints(this.a, this.b);
   }
 
   // ----- NOTE: Static factory methods ----- //
@@ -43,7 +41,7 @@ export class Edge2d {
 
   /**
    * Does this edge intersect a line?
-   * @param {Line2d} line
+   * @param {HLine2d} line
    * @returns {boolean}
    */
   lineIntersects(line) {
@@ -102,19 +100,17 @@ export class Edge2d {
     const l2 = other.line;
 
     // Test a and b against other line. See lineIntersects.
-    const l2 = other.line;
     const dotA = l2.dot(this.a);
     const dotB = l2.dot(this.b);
-    const sideA = dotA * Math.sign(a.w);
-    const sideB = dotB * Math.sign(b.w);
+    const sideA = dotA * Math.sign(this.a.w);
+    const sideB = dotB * Math.sign(this.b.w);
     if ( (sideA * sideB) > 0 ) return null;
 
     // Test c and d against this line. See lineIntersects.
-    const l1 = this.line;
     const dotC = l1.dot(other.a);
     const dotD = l1.dot(other.b);
-    const sideC = dotA * Math.sign(a.w);
-    const sideD = dotB * Math.sign(b.w);
+    const sideC = dotC * Math.sign(other.a.w);
+    const sideD = dotD * Math.sign(other.b.w);
     if ( (sideC * sideD) > 0 ) return null;
 
     // Calculate parametric t (along a -> b).

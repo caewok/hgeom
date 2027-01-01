@@ -12,7 +12,7 @@ export class HPoint2d {
   /** @type {number} */
   _offset = 0;
 
-  /** @type {TypedArray} */
+  /** @type {TypedArray|[]} */
   _buffer;
 
   /** @type {number} */
@@ -51,10 +51,12 @@ export class HPoint2d {
   /** @type {number} */
   set w(value) { this._w = value; }
 
-  constructor(buff, off) {
-    this._offset = off || 0;
-    this._buffer = buff || new Array(3);
+  constructor(buff = new Array(3), off = 0) {
+    this._offset = off;
+    this._buffer = buff;
   }
+
+  // ----- NOTE: Buffer views ----- //
 
   /**
    * Cursor view: shift the view along the buffer.
@@ -62,7 +64,18 @@ export class HPoint2d {
    * @returns {this}
    */
   bind(n = 0) {
-    this._offset = n * 3;
+    this._offset += (n * 3);
+    return this;
+  }
+
+  /**
+   * Set a new buffer view, reusing this object.
+   * @param {TypedArray|[]} buffer
+   * @param {number} offset
+   */
+  setView(buffer = this._buffer, offset = this._offset) {
+    this._buffer = buffer;
+    this._offset = offset;
     return this;
   }
 
@@ -180,17 +193,28 @@ export class HPoint2d {
   }
 
   /**
-   * Create multiple point objects that share a buffer.
-   * @number {opts}
-   * @param {number} [n]
-   * @param {Float64Array|[]} [buffer]
-   * @returns {HPoint2d[]}
+   * Create a buffer that holds multiple points.
+   * @param {number} n
+   * @param {class} [bufferClass = Array]
+   * @param {boolean} [createClass=true]    Also build the point class pointing to the first?
+   * @returns {HPoint2d|Array|Float64Array|Float32Array}
    */
-  static createN(n, buffer, offset = 0) {
-    n ??= buffer ? buffer.length / 3 : 1;
-    buffer ??= new Float64Array(n);
-    const out = [];
-    for ( let i = 0; i < n; i += 1 ) out[i] = new this(buffer, offset + (i * 3));
+  static createNArray(n, bufferClass = Array, createClass = true) {
+    const buffer = new bufferClass(n * 3);
+    if ( createClass ) return new this(buffer);
+    return buffer;
+  }
+
+  /**
+   * Create multiple point objects that share a buffer.
+   * @param {number} [n]
+   * @param {class} [bufferClass = Array]
+   * @returns {HPoint3d[]}
+   */
+  static createN(n, bufferClass=Array) {
+    const buffer = new bufferClass(n * 3);
+    const out = Array(n);
+    for ( let i = 0; i < n; i += 1 ) out[i] = new this(buffer, i * 3);
     return out;
   }
 
@@ -654,7 +678,10 @@ export class HPoint2d {
     return this.multiplyScalar(1 / this._w);
   }
 
-  euclideanNormalization = this.prototype.perspectiveDivide;
+  euclideanNormalization() {
+    if ( this.isNormalizedEuclidean ) return this;
+    return this.multiplyScalar(1 / this._w);
+  }
 
   /**
    * Spherical normalization.

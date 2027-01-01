@@ -3,7 +3,7 @@
 */
 "use strict";
 /* eslint no-unused-vars: ["error", { "argsIgnorePattern": "^_" }] */
-
+/* eslint-disable no-multi-spaces */
 
 /* Scalar kernels
 
@@ -55,8 +55,6 @@ export function transform(m, mo, src, so) {
 export function transformPoints(m, mo, src, so, n) {
   for (let i = 0; i < n; i++, so += 4) transform(m, mo, src, so);
 }
-
-
 
 // ----- NOTE: Add, subtract, multiply, divide ----- //
 
@@ -162,9 +160,9 @@ export function multiplyScalar(a, ao, c) {
  */
 export function min(a, ao, b, bo) {
   a[ao]     = Math.min(a[ao], b[bo]);
-  a[ao + 1] = Math.min(a[ao + 1], b[bo + 1];
-  a[ao + 2] = Math.min(a[ao + 2], b[bo + 2];
-  a[ao + 3] = Math.min(a[ao + 3], b[bo + 3];
+  a[ao + 1] = Math.min(a[ao + 1], b[bo + 1]);
+  a[ao + 2] = Math.min(a[ao + 2], b[bo + 2]);
+  a[ao + 3] = Math.min(a[ao + 3], b[bo + 3]);
 }
 
 /**
@@ -176,9 +174,9 @@ export function min(a, ao, b, bo) {
  */
 export function max(a, ao, b, bo) {
   a[ao]     = Math.max(a[ao], b[bo]);
-  a[ao + 1] = Math.max(a[ao + 1], b[bo + 1];
-  a[ao + 2] = Math.max(a[ao + 2], b[bo + 2];
-  a[ao + 3] = Math.max(a[ao + 3], b[bo + 3];
+  a[ao + 1] = Math.max(a[ao + 1], b[bo + 1]);
+  a[ao + 2] = Math.max(a[ao + 2], b[bo + 2]);
+  a[ao + 3] = Math.max(a[ao + 3], b[bo + 3]);
 }
 
 // ------ NOTE: Self math ops ----- //
@@ -340,8 +338,7 @@ export function almostEqual(a, ao, b, bo, epsilon = 1e-06) {
  * @param {number} ao         Offset for start of a in array
  */
 export function euclideanNormalization(a, ao) {
-  const w = a[ao + 3]
-  multiplyScalar(a, ao, a[ao + 3])
+  multiplyScalar(a, ao, a[ao + 3]);
 }
 
 /**
@@ -469,8 +466,6 @@ export function cAlmostEqual(a, ao, b, bo, epsilon = 1e-06) {
 }
 
 
-
-
 // ----- NOTE: Static math ----- //
 
 /**
@@ -510,20 +505,16 @@ export function lerpProject(a, ao, b, bo, t, dst, dof) {
  * @param {number} dof        Start of the data (offset) in the destination array
  */
 export function vectorTriple(a, ao, b, bo, c, co, dst, dof) {
-  const A = a._buffer, ao = a._offset;
-  const B = b._buffer, bo = b._offset;
-  const C = c._buffer, co = c._offset;
+  const ax = a[ao], ay = a[ao + 1], az = a[ao + 2]; /* eslint-disable one-var */
+  const bx = b[bo], by = b[bo + 1], bz = b[bo + 2]; /* eslint-disable one-var */
+  const cx = c[co], cy = c[co + 1], cz = c[co + 2]; /* eslint-disable one-var */
 
-  const ax = a[ao], ay = A[ao + 1], az = a[ao + 2];
-  const bx = b[bo], by = B[bo + 1], bz = b[bo + 2];
-  const cx = c[co], cy = C[co + 1], cz = c[co + 2];
+  const ac = (ax * cx) + (ay * cy) + (az * cz);
+  const ab = (ax * bx) + (ay * by) + (az * bz);
 
-  const ac = ax * cx + ay * cy + az * cz;
-  const ab = ax * bx + ay * by + az * bz;
-
-  dst[dof]     = bx * ac - cx * ab;
-  dst[dof + 1] = by * ac - cy * ab;
-  dst[dof + 2] = bz * ac - cz * ab;
+  dst[dof]     = (bx * ac) - (cx * ab);
+  dst[dof + 1] = (by * ac) - (cy * ab);
+  dst[dof + 2] = (bz * ac) - (cz * ab);
   dst[dof + 3] = 0;
 }
 
@@ -544,12 +535,12 @@ export function vectorTriple(a, ao, b, bo, c, co, dst, dof) {
  */
 export function scalarTriple(a, ao, b, bo, c, co) {
   // Vectors, so w should be 0 and is ignored here.
-  const ax = a[ao], ay = a[ao + 1], az = a[ao + 2];
-  const bx = b[bo], by = b[bo + 1], bz = b[bo + 2];
+  const ax = a[ao], ay = a[ao + 1], az = a[ao + 2]; /* eslint-disable one-var */
+  const bx = b[bo], by = b[bo + 1], bz = b[bo + 2]; /* eslint-disable one-var */
   const cx = c[co], cy = c[co + 1], cz = c[co + 2];
-  return ax * (by * cz - bz * cy)
-       - ay * (bx * cz - bz * cx)
-       + az * (bx * cy - by * cx);
+  return (ax * ((by * cz) - (bz * cy)))
+       - (ay * ((bx * cz) - (bz * cx)))
+       + (az * ((bx * cy) - (by * cx)));
 }
 
 /**
@@ -628,10 +619,10 @@ export function cross4dShared(a, ao, b, bo, c, co, dst, dof) {
   const a1 = a[ao + 1];
   const a2 = a[ao + 2];
   const a3 = a[ao + 3];
-  dst[dof]     =  a1 * m23 - a2 * m13 + a3 * m12;
-  dst[dof + 1] = -a0 * m23 + a2 * m03 - a3 * m02;
-  dst[dof + 2] =  a0 * m13 - a1 * m03 + a3 * m01;
-  dst[dof + 3] = -a0 * m12 + a1 * m02 - a2 * m01;
+  dst[dof]     =  (a1 * m23) - (a2 * m13) + (a3 * m12);
+  dst[dof + 1] = -(a0 * m23) + (a2 * m03) - (a3 * m02);
+  dst[dof + 2] =  (a0 * m13) - (a1 * m03) + (a3 * m01);
+  dst[dof + 3] = -(a0 * m12) + (a1 * m02) - (a2 * m01);
 }
 
 /**

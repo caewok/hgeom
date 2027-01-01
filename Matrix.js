@@ -3,14 +3,16 @@ HGEOM,
 */
 "use strict";
 
-import { PoolableMixin, VariableBlockPoolableMixin } from "./utils/Pool.js";
-import { mix } from "./utils/mixwith.js";
-import { ArrayBackedAbstract } from "./HPointAbstract.js";
-
 /**
  * Matrix with a typed array _buffer.
  */
-export class MatrixAbstract extends ArrayBackedAbstract {
+export class MatrixAbstract {
+
+  /** @type {number} */
+  _offset = 0;
+
+  /** @type {TypedArray|[]} */
+  _buffer;
 
   /** @type {number} */
   #nrow = 0;
@@ -24,59 +26,148 @@ export class MatrixAbstract extends ArrayBackedAbstract {
 
   get DIMS() { return this.#nrow * this.#ncol; }
 
-  _init(nrow, ncol, buffer) {
-    ncol ??= nrow;
-    this.#nrow = nrow;
-    this.#ncol = ncol;
-    super._init(nrow * ncol, buffer);
+  constructor(nrow = 0, ncol = 0, buff = new Array(nrow * ncol), off = 0) {
+    this._offset = off || 0;
+    this._buffer = buff;
+  }
+
+  // ----- NOTE: Buffer views ----- //
+
+  /**
+   * Cursor view: shift the view to the next matrix.
+   * For matrices, this only works if you know the rows and columns of the next matrix.
+   * @param {number} nextRows     Number of rows in the next matrix
+   * @param {number} nextCols     Number of cols in the next matrix
+   * @returns {this}
+   */
+  shiftBindingForward(nextRows, nextCols) {
+    this._offset += (this.DIMS);
+    this.#nrow = nextRows;
+    this.#ncol = nextCols;
+    return this;
+  }
+
+  /**
+   * Cursor view: shift the view to the previous matrix.
+   * For matrices, this only works if you know the rows and columns of the next matrix.
+   * @param {number} prevRows     Number of rows in the previous matrix
+   * @param {number} prevCols     Number of cols in the previous matrix
+   * @returns {this}
+   */
+  shiftBindingBackward(prevRows, prevCols) {
+    this._offset -= (prevRows * prevCols);
+    this.#nrow = prevRows;
+    this.#ncol = prevCols;
+    return this;
+  }
+
+  /**
+   * Cursor view: shift the view along the buffer.
+   * For matrices, this only works if you know the rows and columns of the next matrix.
+   * @param {number} n      The number of matrices along the buffer to move, assuming
+   *                        all matrices have the same number of rows and columns
+   * @returns {this}
+   */
+  bind(n = 0) {
+    this._offset += (n * this.DIMS);
+    return this;
+  }
+
+  /**
+   * Set a new buffer view, reusing this object.
+   * @param {TypedArray|[]} buffer
+   * @param {number} offset
+   */
+  setView(buffer = this._buffer, offset = this._offset) {
+    this._buffer = buffer;
+    this._offset = offset;
+    return this;
   }
 
   // ----- NOTE: Copying and cloning ----- //
 
   /**
-   * Create a new point that contains the same values as this one.
-   * @param {HPointAbstract} [out]            Object in which to store the cloned values
-   * @returns {HPointAbstract} The out object
+   * Create a new matrix that contains the same values as this one.
+   * A new buffer will be constructed.
+   * @param {MatrixAbstract} [out]            Object in which to store the cloned values
+   * @returns {MatrixAbstract} The out object
    */
   clone(out) {
-    out = super.clone(out);
-    out._init(this.nrow, this.ncol, out._buffer);
+    out ||= new this.constructor(this.nrow, this.ncol);
+    out._buffer.set(this._buffer.subarray(this._offset, this._offset + this.DIMS), out._offset);
     return out;
   }
 
+  /**
+   * Copy values from another matrix to this one.
+   * If the other matrix is larger, only copies what will fit.
+   * If this matrix is larger, will copy the entire matrix, leaving the rest unmodified.
+   * @param {MatrixAbstract} other
+   * @returns {this}
+   */
+  copyFrom(other) {
+    const n = Math.min(this.DIMS, other.DIMS);
+    this._buffer.set(other._buffer.subarray(other._offset, other._offset + n), this._offset);
+    return this;
+  }
 
   // ----- NOTE: Statice creation ----- //
 
   /**
-   * Create a new point. Meant to be overridden using pooling, but kept here for testing.
-   * @returns {PointArrayAbstract}
+   * Create multiple matrices that share a buffer.
+   * @param {number} [n]
+   * @param {class} [bufferClass = Array]
+   * @returns {HPoint3d[]}
    */
-  static create(nrow, ncol = nrow) {
-    const out = new this();
-    out._init(nrow, ncol);
+  static createN(n, nrow, ncol, bufferClass=Array) {
+    const ndims = nrow * ncol;
+    const buffer = new bufferClass(n * ndims);
+    const out = Array(n);
+    for ( let i = 0; i < n; i += 1 ) out[i] = new this(buffer, i * ndims);
     return out;
   }
 
-  static build(nrow, ncol, ...args) {
-    const out = this.create(nrow, ncol);
-    out._buffer.set(args, out._offset);
-    return out;
+  /**
+   * Create a buffer that holds multiple matrices.
+   * @param {number} n
+   * @param {number} nrow
+   * @param {number} ncol
+   * @param {class} [bufferClass = Array]
+   * @param {boolean} [createClass=true]    Also build the point class pointing to the first?
+   * @returns {Matrix|Array|Float64Array|Float32Array}
+   */
+  static createNArray(n, nrow, ncol, bufferClass = Array, createClass = true) {
+    const buffer = new bufferClass(n * nrow * ncol);
+    if ( createClass ) return new this(nrow, ncol, buffer);
+    return buffer;
   }
 
+  // ----- NOTE: Indexers ---- //
 
-  // ----- NOTE: Getters and indexers ---- //
+  /**
+   * Get the value at a row,col index.
+   * Row major, so row 0: col0, col1, ... row 1: col0, col1, ...
+   * @param {number} r      Row index, from 0
+   * @param {number} c      Column index, from 0
+   * @returns {number}
+   */
+  get(r, c) { return this._buffer[this._offset + (r * this.ncol) + c]; }
 
-  // Row major, so row 0: col0, col1, ... row 1: col0, col1, ...
-  _idx(row, col) { return (row * this.ncol) + col; }
-
-  _bufferIdx(row, col) { return this._offset + this._idx(row, col); }
-
-  getIndex(row, col) { return this._buffer[this._bufferIdx(row, col)]; }
-
-  setIndex(row, col, value) { this._buffer[this._bufferIdx(row, col)] = value; }
+  /**
+   * Set the value at a row,col index.
+   * @param {number} r      Row index, from 0
+   * @param {number} c      Column index, from 0
+   * @param {number} value  Value to set
+   * @returns {this}
+   */
+  set(r, c, value) {
+    this._buffer[this.offset + (r + this.ncol) + c] = value;
+    return this;
+  }
 
   /**
    * Return a new matrix with smaller or equal dimensions from this matrix.
+   * Uses a new buffer.
    * @param {object} [opts]
    * @param {number} [opts.rowStart=0]      First row to keep, indexed from 0
    * @param {number} [opts.rowEnd]          Last row to keep, inclusive; defaults to last row
@@ -87,11 +178,11 @@ export class MatrixAbstract extends ArrayBackedAbstract {
   subset({ rowStart = 0, rowEnd = this.nrow - 1, colStart = 0, colEnd = this.ncol - 1, out } = {}) {
     rowEnd += 1;
     colEnd += 1;
-    out ||= this.constructor.create(rowEnd - rowStart, colEnd - colStart)
+    out ||= new this(rowEnd - rowStart, colEnd - colStart);
 
     // Rows are easy.
     const o = this._offset;
-    const rowArr = this._buffer.subarray(o + rowStart * this.nrow, o + rowEnd * this.nrow);
+    const rowArr = this._buffer.subarray(o + (rowStart * this.nrow), o + (rowEnd * this.nrow));
     let i = 0;
     for ( let r = 0, rMax = rowEnd - rowStart; r < rMax; r += 1 ) {
       const cIdx = r * this.ncol;
@@ -99,7 +190,7 @@ export class MatrixAbstract extends ArrayBackedAbstract {
       out.arr.set(newRow, o + i);
       i += newRow.length;
     }
-   return out;
+    return out;
   }
 
   /**
@@ -108,9 +199,9 @@ export class MatrixAbstract extends ArrayBackedAbstract {
    * @param {Matrix} out            Out matrix
    * @returns {Matrix} New matrix
    */
-  dropRow(row = 0, out) {
+  dropRow(row = 0, out) { /* eslint-disable-line default-param-last */
     const { nrow, ncol } = this;
-    out ||= this.constructor.create(nrow - 1, ncol);
+    out ||= new this(nrow - 1, ncol);
     const a = this._buffer;
     const b = out._buffer;
 
@@ -136,9 +227,9 @@ export class MatrixAbstract extends ArrayBackedAbstract {
    * @param {Matrix} out            Out matrix
    * @returns {Matrix} New matrix
    */
-  dropColumn(col = 0, out) {
+  dropColumn(col = 0, out) { /* eslint-disable-line default-param-last */
     const { nrow, ncol } = this;
-    out ||= this.constructor.create(nrow, ncol - 1);
+    out ||= new this(nrow, ncol - 1);
 
     // For speed, set as much data linearly as possible; don't use setColumn method repeatedly.
     // Process each row in turn.
@@ -159,17 +250,17 @@ export class MatrixAbstract extends ArrayBackedAbstract {
 
   /**
    * Return a new matrix that adds a specific row to this matrix.
-   * @param {TypedArray|number[]}		Row data to add
+   * @param {TypedArray|number[]}   Row data to add
    * @param {number} row            Row number to insert. 0 will insert first, 1 after row 0, ...
    * @param {Matrix} out            Out matrix
    * @returns {Matrix} New matrix
    */
-  addRow(row, data = [], out) {
+  addRow(row, data = [], out) { /* eslint-disable-line default-param-last */
     const { nrow, ncol } = this;
-    out ||= this.constructor.create(nrow + 1, ncol);
+    out ||= new this(nrow + 1, ncol);
     const a = this._buffer;
     const b = out._buffer;
-    const aRowIdx = this._bufferIdx(row, 0)
+    const aRowIdx = this._bufferIdx(row, 0);
 
     // Set everything before the row to add.
     if ( row > 0 ) b.set(a.slice(0, aRowIdx), 0);
@@ -187,14 +278,14 @@ export class MatrixAbstract extends ArrayBackedAbstract {
 
   /**
    * Return a new matrix that adds a specific column to this matrix.
-   * @param {TypedArray|number[]}		Column data to add
+   * @param {TypedArray|number[]}   Column data to add
    * @param {number} col            Column number to insert
    * @param {Matrix} out            Out matrix
    * @returns {Matrix} New matrix
    */
-  addColumn(col, data = [], out) {
+  addColumn(col, data = [], out) { /* eslint-disable-line default-param-last */
     const { nrow, ncol } = this;
-    out ||= this.constructor.create(nrow, ncol + 1);
+    out ||= new this(nrow, ncol + 1);
 
     // For speed, set as much data linearly as possible; don't use setColumn method repeatedly.
     // Process each row in turn.
@@ -220,22 +311,40 @@ export class MatrixAbstract extends ArrayBackedAbstract {
   // ----- NOTE: Iterators ----- //
 
   /**
+   * Iterator: x then y then z.
+   */
+  [Symbol.iterator]() {
+    const data = this;
+    let index = 0;
+    const n = this.DIMS;
+    return {
+      next() {
+        if ( index < n ) return {
+          value: data._buffer[this.offset + index],
+          done: false,
+        };
+        else return { done: true };
+      }
+    };
+  }
+
+  /**
    * Iterate a single row.
    */
-  *iterateRow(n) {
-    for ( let c = 0, cMax = this.ncol; c < cMax; c += 1 ) yield this.getIndex(n, c);
+  *iterateRow(r) {
+    for ( let c = 0, cMax = this.ncol; c < cMax; c += 1 ) yield this.get(r, c);
   }
 
   /**
    * Iterate a single column.
    */
-  *iterateColumn(n) {
-    for ( let r = 0, rMax = this.nrow; r < rMax; r += 1 ) yield this.getIndex(r, n);
+  *iterateColumn(c) {
+    for ( let r = 0, rMax = this.nrow; r < rMax; r += 1 ) yield this.get(r, c);
   }
 
   /**
    * For each element in the matrix, apply the callback.
-   * To modify the element, call setIndex in the callback.
+   * To modify the element, call set in the callback.
    * @param {function} callback     Function that can take:
    *   - @param {number} element
    *   - @param {number} row
@@ -245,12 +354,12 @@ export class MatrixAbstract extends ArrayBackedAbstract {
   forEach(callback) {
     const { nrow, ncol } = this;
     for ( let r = 0; r < nrow; r += 1 ) {
-      for ( let c = 0; c < ncol; c += 1 ) callback(this.getIndex(r, c), r, c, this);
+      for ( let c = 0; c < ncol; c += 1 ) callback(this.get(r, c), r, c, this);
     }
   }
 
   /**
-   * Same as forEach but does not use getIndex and does not determine row, col.
+   * Same as forEach but does not use get and does not determine row, col.
    * @param {function} callback     Function that can take:
    *   - @param {number} element
    *   - @param {number} i
@@ -259,7 +368,7 @@ export class MatrixAbstract extends ArrayBackedAbstract {
   _forEach(callback) {
     const ln = this.arr.length;
     const o = this._offset;
-    for ( let i = 0 ; i < ln; i += 1 ) callback(this._buffer[o + i], i, this);
+    for ( let i = 0; i < ln; i += 1 ) callback(this._buffer[o + i], i, this);
   }
 
   /**
@@ -268,13 +377,13 @@ export class MatrixAbstract extends ArrayBackedAbstract {
    * @param {function} callback       See forEach.
    */
   setElements(callback) {
-    const setter = (elem, r, c, mat) => mat.setIndex(r, c, callback(elem, r, c, mat));
+    const setter = (elem, r, c, mat) => mat.set(r, c, callback(elem, r, c, mat));
     this.forEach(setter);
     return this; // For convenience.
   }
 
   /**
-   * Same as setElements but does not use getIndex and does not determine row, col.
+   * Same as setElements but does not use get and does not determine row, col.
    * @param {function} callback     Function that can take:
    *   - @param {number} element
    *   - @param {number} i
@@ -287,26 +396,26 @@ export class MatrixAbstract extends ArrayBackedAbstract {
 
   forEachDiagonal(callback) {
     const ln = Math.min(this.nrow, this.ncol);
-    for ( let i = 0; i < ln; i += 1 ) callback(this.getIndex(i, i), i, this);
+    for ( let i = 0; i < ln; i += 1 ) callback(this.get(i, i), i, this);
     return this; // For convenience.
   }
 
   setDiagonal(callback) {
-    const setter = (elem, i, mat) => mat.setIndex(i, i, callback(elem, i, mat));
+    const setter = (elem, i, mat) => mat.set(i, i, callback(elem, i, mat));
     this.forEachDiagonal(setter);
     return this; // For convenience.
   }
 
   setRow(row, values = []) {
     if ( this.ncol !== values.length ) throw Error(`Matrix#setRow|Need ${this.ncol} values.`);
-    this._buffer.set(values, this.offset + row * this.ncol);
+    this._buffer.set(values, this.offset + (row * this.ncol));
     return this; // For convenience.
   }
 
   setColumn(col, values = []) {
     const nr = this.nrow;
     if ( nr !== values.length ) throw Error(`Matrix#setColumn|Need ${nr} values.`);
-    for ( let r = 0, i = 0; r < nr; r += 1, i += 1 ) this.setIndex(r, col, values[i]);
+    for ( let r = 0, i = 0; r < nr; r += 1, i += 1 ) this.set(r, col, values[i]);
     return this; // For convenience.
   }
 
@@ -409,9 +518,9 @@ export class MatrixAbstract extends ArrayBackedAbstract {
    * @returns {this} For convenience
    */
   setConstantDiagonal(c = 1) {
-   const ln = Math.min(this.nrow, this.ncol);
-   for ( let i = 0; i < ln; i += 1 ) this.setIndex(i, i, c);
-   return this;
+    const ln = Math.min(this.nrow, this.ncol);
+    for ( let i = 0; i < ln; i += 1 ) this.set(i, i, c);
+    return this;
   }
 
   // ----- NOTE: Equality ----- //
@@ -446,7 +555,7 @@ export class MatrixAbstract extends ArrayBackedAbstract {
    */
   transpose(out) {
     out ||= this.constructor.empty(this.nrow, this.ncol);
-    this.forEach((elem, r, c) => out.setIndex(c, r, elem));
+    this.forEach((elem, r, c) => out.set(c, r, elem));
     return out;
   }
 
@@ -508,7 +617,7 @@ export class MatrixAbstract extends ArrayBackedAbstract {
     for ( let x = 0; x < rowsA; x += 1 ) {
       for ( let y = 0; y < colsB; y += 1 ) {
         let sum = 0;
-        for ( let z = 0; z < colsA; z += 1 ) sum += this.getIndex(x, z) * other.getIndex(z, y);
+        for ( let z = 0; z < colsA; z += 1 ) sum += this.get(x, z) * other.get(z, y);
         buffer[this._bufferIdx(x, y)] = sum;
       }
     }
@@ -535,14 +644,14 @@ export class MatrixAbstract extends ArrayBackedAbstract {
     // For speed, assume _idx is (col * this.nrow) + row
     // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
     const oA = this._offset;
-    const a00 = this._buffer[oA + 0]; // aRC
+    const a00 = this._buffer[oA + 0];
     const a01 = this._buffer[oA + 1];
 
     const a10 = this._buffer[oA + 2];
     const a11 = this._buffer[oA + 3];
 
     const oB = other._offset;
-    const b00 = other._buffer[oB + 0]; // aRC
+    const b00 = other._buffer[oB + 0];
     const b01 = other._buffer[oB + 1];
 
     const b10 = other._buffer[oB + 2];
@@ -615,7 +724,7 @@ export class MatrixAbstract extends ArrayBackedAbstract {
           const xf = x.filter(e => e !== ix);
           const yf = y.filter(e => e !== iy);
           const der = this.constructor.optimizedNDet(n - 1, this, yf, xf, k);
-          out.setIndex(iy, ix, det * plus * der);
+          out.set(iy, ix, det * plus * der);
         }
       }
     }
@@ -659,16 +768,16 @@ export class MatrixAbstract extends ArrayBackedAbstract {
           const xf = x.filter(e => e !== ix);
           const yf = y.filter(e => e !== iy);
           const der = this.optimizedNDet(n - 1, m, xf, yf, k);
-          d += m.getIndex(iy, ix) * plus * der;
+          d += m.get(iy, ix) * plus * der;
           plus *= -1;
         }
         k[mk] = d;
 
       } else {
-        const a = m.getIndex(y[0], x[0]);
-        const b = m.getIndex(y[0], x[1]);
-        const c = m.getIndex(y[1], x[0]);
-        const d = m.getIndex(y[1], x[1]);
+        const a = m.get(y[0], x[0]);
+        const b = m.get(y[0], x[1]);
+        const c = m.get(y[1], x[0]);
+        const d = m.get(y[1], x[1]);
         k[mk] = (a * d) - (b * c);
       }
     }
@@ -683,24 +792,24 @@ export class MatrixAbstract extends ArrayBackedAbstract {
     endR ??= this.nrow;
     endC ??= this.ncol;
 
-    // console.table prints arrays of arrays nicely.
+    // Console.table prints arrays of arrays nicely.
     const out = new Array(endR - startR);
     for ( let r = startR; r < endR; r += 1 ) out[r] = new Array(endC - startC);
     for ( let r = startR; r < endR; r += 1 ) {
       const arrR = out[r];
-      for ( let c = startC; c < endC; c += 1 ) arrR[c] = this.getIndex(r, c);
+      for ( let c = startC; c < endC; c += 1 ) arrR[c] = this.get(r, c);
     }
     console.table(out);
   }
 
-  toString() { return `Matrix<${this.nrow},${this.ncol}>`}
+  toString() { return `Matrix<${this.nrow},${this.ncol}>`; }
 }
 
 
 /**
  * Specialized 3x3 matrix for performance.
  */
-export class MatrixAbstract3x3 extends MatrixAbstract {
+export class Matrix3x3 extends MatrixAbstract {
 
   get nrow() { return 3; }
 
@@ -721,9 +830,9 @@ export class MatrixAbstract3x3 extends MatrixAbstract {
 
     const o = this._offset;
     const m = this._buffer;
-    point._buffer[point._offset] = m[o + 0] * _x + m[o + 1] * _y + m[o + 2] * _w;
-    point._buffer[point._offset + 1] = m[o + 3] * _x + m[o + 4] * _y + m[o + 5] * _w;
-    point._buffer[point._offset + 2] = m[o + 6] * _x + m[o + 7] * _y + m[o + 8] * _w;
+    point._buffer[point._offset] = (m[o + 0] * _x) + (m[o + 1] * _y) + (m[o + 2] * _w);
+    point._buffer[point._offset + 1] = (m[o + 3] * _x) + (m[o + 4] * _y) + (m[o + 5] * _w);
+    point._buffer[point._offset + 2] = (m[o + 6] * _x) + (m[o + 7] * _y) + (m[o + 8] * _w);
 
     return point;
   }
@@ -737,7 +846,7 @@ export class MatrixAbstract3x3 extends MatrixAbstract {
     // For speed, assume _idx is (col * this.nrow) + row
     // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
     const oA = this._offset;
-    const a00 = this._buffer[oA + 0]; // aRC
+    const a00 = this._buffer[oA + 0];
     const a01 = this._buffer[oA + 1];
     const a02 = this._buffer[oA + 2];
 
@@ -754,14 +863,14 @@ export class MatrixAbstract3x3 extends MatrixAbstract {
     const b01 = other._buffer[oB + 1];
     const b02 = other._buffer[oB + 2];
 
-    other._buffer[oB + 0] = a00 * b00 + a10 * b01 + a20 * b02;
-    other._buffer[oB + 1] = a01 * b00 + a11 * b01 + a21 * b02;
-    other._buffer[oB + 2] = a02 * b00 + a12 * b01 + a22 * b02;
+    other._buffer[oB + 0] = (a00 * b00) + (a10 * b01) + (a20 * b02);
+    other._buffer[oB + 1] = (a01 * b00) + (a11 * b01) + (a21 * b02);
+    other._buffer[oB + 2] = (a02 * b00) + (a12 * b01) + (a22 * b02);
 
     return other;
   }
 
- /**
+  /**
    * Faster 3x3 multiplication
    * Laderman's.
    * https://www.ams.org/journals/bull/1976-82-01/S0002-9904-1976-13988-2/S0002-9904-1976-13988-2.pdf
@@ -774,7 +883,7 @@ export class MatrixAbstract3x3 extends MatrixAbstract {
     // For speed, assume _idx is (col * this.nrow) + row
     // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
     const oA = this._offset;
-    const a00 = this._buffer[oA + 0]; // aRC
+    const a00 = this._buffer[oA + 0];
     const a01 = this._buffer[oA + 1];
     const a02 = this._buffer[oA + 2];
 
@@ -789,7 +898,7 @@ export class MatrixAbstract3x3 extends MatrixAbstract {
     // For speed, assume _idx is (col * this.nrow) + row
     // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
     const oB = other._offset;
-    const b00 = other._buffer[oB + 0]; // aRC
+    const b00 = other._buffer[oB + 0];
     const b01 = other._buffer[oB + 1];
     const b02 = other._buffer[oB + 2];
 
@@ -909,8 +1018,8 @@ export class MatrixAbstract3x3 extends MatrixAbstract {
     [0, 0, 1, 0],
     [x, y, z, 1]
     */
-    out.setIndex(2, 0, values.x);
-    out.setIndex(2, 1, values.y);
+    out.set(2, 0, values.x);
+    out.set(2, 1, values.y);
     return out;
   }
 
@@ -933,8 +1042,8 @@ export class MatrixAbstract3x3 extends MatrixAbstract {
     [0, 0, z, 0],
     [0, 0, 0, 1]
     */
-    out.setIndex(0, 0, dims.x || 1);
-    out.setIndex(1, 1, dims.y || 1);
+    out.set(0, 0, dims.x || 1);
+    out.set(1, 1, dims.y || 1);
     return out;
   }
 
@@ -973,7 +1082,7 @@ export class MatrixAbstract3x3 extends MatrixAbstract {
 /**
  * Specialized 4x4 matrix for performance.
  */
-export class MatrixAbstract4x4 extends MatrixAbstract {
+export class Matrix4x4 extends MatrixAbstract {
 
   get nrow() { return 4; }
 
@@ -994,10 +1103,10 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
 
     const o = this._offset;
     const m = this._buffer;
-    point._buffer[point._offset] = m[o + 0] * _x + m[o + 1] * _y + m[o + 2] * _z + m[o + 3] * _w;
-    point._buffer[point._offset + 1] = m[o + 4] * _x + m[o + 5] * _y + m[o + 6] * _z + m[o + 7] * _w;
-    point._buffer[point._offset + 2] = m[o + 8] * _x + m[o + 9] * _y + m[o + 10] * _z + m[o + 11] * _w;
-    point._buffer[point._offset + 3] = m[o + 12] * _x + m[o + 13] * _y + m[o + 14] * _z + m[o + 15] * _w;
+    point._buffer[point._offset] = (m[o + 0] * _x) + (m[o + 1] * _y) + (m[o + 2] * _z) + (m[o + 3] * _w);
+    point._buffer[point._offset + 1] = (m[o + 4] * _x) + (m[o + 5] * _y) + (m[o + 6] * _z) + (m[o + 7] * _w);
+    point._buffer[point._offset + 2] = (m[o + 8] * _x) + (m[o + 9] * _y) + (m[o + 10] * _z) + (m[o + 11] * _w);
+    point._buffer[point._offset + 3] = (m[o + 12] * _x) + (m[o + 13] * _y) + (m[o + 14] * _z) + (m[o + 15] * _w);
 
     return point;
   }
@@ -1014,7 +1123,7 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
     // For speed, assume _idx is (col * this.nrow) + row
     // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
     const oA = this._offset;
-    const a00 = this._buffer[oA + 0]; // aRC
+    const a00 = this._buffer[oA + 0];
     const a01 = this._buffer[oA + 1];
     const a02 = this._buffer[oA + 2];
     const a03 = this._buffer[oA + 3];
@@ -1040,10 +1149,10 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
     const b02 = other._buffer[oB + 2];
     const b03 = other._buffer[oB + 3];
 
-    other._buffer[0] = a00 * b00 + a10 * b01 + a20 * b02 + a30 * b03;
-    other._buffer[1] = a01 * b00 + a11 * b01 + a21 * b02 + a31 * b03;
-    other._buffer[2] = a02 * b00 + a12 * b01 + a22 * b02 + a32 * b03;
-    other._buffer[3] = a03 * b00 + a13 * b01 + a23 * b02 + a33 * b03;
+    other._buffer[0] = (a00 * b00) + (a10 * b01) + (a20 * b02) + (a30 * b03);
+    other._buffer[1] = (a01 * b00) + (a11 * b01) + (a21 * b02) + (a31 * b03);
+    other._buffer[2] = (a02 * b00) + (a12 * b01) + (a22 * b02) + (a32 * b03);
+    other._buffer[3] = (a03 * b00) + (a13 * b01) + (a23 * b02) + (a33 * b03);
 
     return other;
   }
@@ -1061,7 +1170,7 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
     // For speed, assume _idx is (col * this.nrow) + row
     // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
     const oA = this._offset;
-    const a00 = this._buffer[oA + 0]; // aRC
+    const a00 = this._buffer[oA + 0];
     const a01 = this._buffer[oA + 1];
     const a02 = this._buffer[oA + 2];
     const a03 = this._buffer[oA + 3];
@@ -1084,7 +1193,7 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
     // For speed, assume _idx is (col * this.nrow) + row
     // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
     const oB = other._offset;
-    const b00 = other._buffer[oB + 0]; // aRC
+    const b00 = other._buffer[oB + 0];
     const b01 = other._buffer[oB + 1];
     const b02 = other._buffer[oB + 2];
     const b03 = other._buffer[oB + 3];
@@ -1145,15 +1254,15 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
     M.zero();
 
     // Diagonals.
-    M.setIndex(0, 0, -2 * lr);
-    M.setIndex(1, 1, -2 * bt);
-    M.setIndex(2, 2, 2 * nf);
-    M.setIndex(3, 3, 1);
+    M.set(0, 0, -2 * lr);
+    M.set(1, 1, -2 * bt);
+    M.set(2, 2, 2 * nf);
+    M.set(3, 3, 1);
 
     // Bottom row.
-    M.setIndex(3, 0, (left + right) * lr);
-    M.setIndex(3, 1, (top + bottom) * bt);
-    M.setIndex(3, 2, (far + near) * nf);
+    M.set(3, 0, (left + right) * lr);
+    M.set(3, 1, (top + bottom) * bt);
+    M.set(3, 2, (far + near) * nf);
 
     /*
     2/(r - l),    0,          0,    0,
@@ -1163,17 +1272,17 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
     */
   }
 
- /**
-  * Specifies an orthogonal viewing matrix.
-  * Used for WebGPU, where near/far clip planes correspond to a normalized device coordinate Z range of [0, 1].
-  */
+  /**
+   * Specifies an orthogonal viewing matrix.
+   * Used for WebGPU, where near/far clip planes correspond to a normalized device coordinate Z range of [0, 1].
+   */
   static orthogonalZO(left, right, top, bottom, near, far, M) {
     this.orthogonal(left, right, top, bottom, near, far, M);
 
     // Modify for ZO matrix.
     const nf = 1 / (near - far);
-    M.setIndex(2, 2, nf);
-    M.setIndex(3, 2, near * nf)
+    M.set(2, 2, nf);
+    M.set(3, 2, near * nf);
 
     /*
     2/(r - l),    0,          0,    0,
@@ -1204,17 +1313,17 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
 
     M ||= this.empty();
     M.zero();
-    M.setIndex(0, 0, f / aspect); // DIAG0
-    M.setIndex(1, 1, f);          // f
-    M.setIndex(2, 3, -1);         // -1
+    M.set(0, 0, f / aspect); // DIAG0
+    M.set(1, 1, f);          // F
+    M.set(2, 3, -1);         // -1
 
     if ( zFar !== Infinity ) {
       const rangeInv = 1.0 / (zNear - zFar);
-      M.setIndex(2, 2, (zNear + zFar) * rangeInv);    // DIAG2
-      M.setIndex(3, 2, 2 * zNear * zFar * rangeInv);  // A
+      M.set(2, 2, (zNear + zFar) * rangeInv);    // DIAG2
+      M.set(3, 2, 2 * zNear * zFar * rangeInv);  // A
     } else {
-      M.setIndex(2, 2, -1);         // DIAG2
-      M.setIndex(3, 2, -2 * zNear); // A
+      M.set(2, 2, -1);         // DIAG2
+      M.set(3, 2, -2 * zNear); // A
     }
     return M;
 
@@ -1232,7 +1341,8 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
    * @param {number} fovRadians     Field of view angle, in radians, in the y direction
    * @param {number} aspect   Aspect ratio that determines fov in the x direction. Ratio of x (width) to y (height).
    * @param {number} zNear    Distance from the viewer to the near clipping plane (always positive)
-   * @param {number|Infinity} zFar     Distance from the viewer to the far clipping plane (always positive); Pass Infinity for infinite projection matrix.
+   * @param {number|Infinity} zFar     Distance from the viewer to the far clipping plane (always positive);
+   *                                   Pass Infinity for infinite projection matrix.
    * @returns {Matrix} 4x4 Matrix, in row-major format
    */
   static perspectiveZO(fovRadians, aspect, zNear, zFar, M) {
@@ -1240,17 +1350,17 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
 
     M ||= this.empty();
     M.zero();
-    M.setIndex(0, 0, f / aspect); // DIAG1
-    M.setIndex(1, 1, f);          // f
-    M.setIndex(2, 3, -1);         // -1
+    M.set(0, 0, f / aspect); // DIAG1
+    M.set(1, 1, f);          // F
+    M.set(2, 3, -1);         // -1
 
     if ( zFar !== Infinity ) {
       const rangeInv = 1.0 / (zNear - zFar);
-      M.setIndex(2, 2, zFar * rangeInv);              // DIAG2
-      M.setIndex(3, 2, zNear * zFar * rangeInv);      // A
+      M.set(2, 2, zFar * rangeInv);              // DIAG2
+      M.set(3, 2, zNear * zFar * rangeInv);      // A
     } else {
-      M.setIndex(2, 2, -1);         // DIAG2
-      M.setIndex(3, 2, -zNear);     // A
+      M.set(2, 2, -1);         // DIAG2
+      M.set(3, 2, -zNear);     // A
     }
     return M;
 
@@ -1289,13 +1399,13 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
     M ||= this.empty();
     M.zero();
 
-    M.setIndex(0, 0, (2 * zNear) / (right - left));
-    M.setIndex(1, 1, (2 * zNear) / (top - bottom));
-    M.setIndex(0, 2, A);
-    M.setIndex(1, 2, B);
-    M.setIndex(2, 2, C);
-    M.setIndex(3, 2, -1);
-    M.setIndex(2, 3, D);
+    M.set(0, 0, (2 * zNear) / (right - left));
+    M.set(1, 1, (2 * zNear) / (top - bottom));
+    M.set(0, 2, A);
+    M.set(1, 2, B);
+    M.set(2, 2, C);
+    M.set(3, 2, -1);
+    M.set(2, 3, D);
     return M;
 
     /*
@@ -1331,11 +1441,11 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
     const xAxis = HGEOM.HPoint3d.createScratch().set(1, 0, 0);
     const yAxis = HGEOM.HPoint3d.createScratch().set(0, 1, 0);
     if ( zAxis.x || zAxis.y ) {
-      if ( up ) tmpUp.copyFrom(up)
+      if ( up ) tmpUp.copyFrom(up);
       else tmpUp.set(0, -1, 1);
       HGEOM.HPoint3d.crossVectors(tmpUp, zAxis, xAxis); // XAxis = right
       if ( xAxis.magnitudeSquared() ) xAxis.normalize(); // Don't normalize if 0, 0, 0
-      HGEOM.HPoint3d.crossVectors(zAxis, xAxis, yAxis) // YAxis = up
+      HGEOM.HPoint3d.crossVectors(zAxis, xAxis, yAxis); // YAxis = up
     }
     // Otherwise camera either directly overhead or directly below
     // Overhead if zAxis.z is positive
@@ -1345,39 +1455,39 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
     M ||= this.empty();
     Minv ||= this.empty();
 
-    M.setIndex(0, 0, xAxis.x);
-    M.setIndex(0, 1, xAxis.y);
-    M.setIndex(0, 2, xAxis.z);
+    M.set(0, 0, xAxis.x);
+    M.set(0, 1, xAxis.y);
+    M.set(0, 2, xAxis.z);
 
-    M.setIndex(1, 0, yAxis.x);
-    M.setIndex(1, 1, yAxis.y);
-    M.setIndex(1, 2, yAxis.z);
+    M.set(1, 0, yAxis.x);
+    M.set(1, 1, yAxis.y);
+    M.set(1, 2, yAxis.z);
 
-    M.setIndex(2, 0, zAxis.x);
-    M.setIndex(2, 1, zAxis.y);
-    M.setIndex(2, 2, zAxis.z);
+    M.set(2, 0, zAxis.x);
+    M.set(2, 1, zAxis.y);
+    M.set(2, 2, zAxis.z);
 
-    M.setIndex(3, 0, cameraPosition.x);
-    M.setIndex(3, 1, cameraPosition.y);
-    M.setIndex(3, 2, cameraPosition.z);
-    M.setIndex(3, 3, 1);
+    M.set(3, 0, cameraPosition.x);
+    M.set(3, 1, cameraPosition.y);
+    M.set(3, 2, cameraPosition.z);
+    M.set(3, 3, 1);
 
-    Minv.setIndex(0, 0, xAxis.x);
-    Minv.setIndex(0, 1, yAxis.x);
-    Minv.setIndex(0, 2, zAxis.x);
+    Minv.set(0, 0, xAxis.x);
+    Minv.set(0, 1, yAxis.x);
+    Minv.set(0, 2, zAxis.x);
 
-    Minv.setIndex(1, 0, xAxis.y);
-    Minv.setIndex(1, 1, yAxis.y);
-    Minv.setIndex(1, 2, zAxis.y);
+    Minv.set(1, 0, xAxis.y);
+    Minv.set(1, 1, yAxis.y);
+    Minv.set(1, 2, zAxis.y);
 
-    Minv.setIndex(2, 0, xAxis.z);
-    Minv.setIndex(2, 1, yAxis.z);
-    Minv.setIndex(2, 2, zAxis.z);
+    Minv.set(2, 0, xAxis.z);
+    Minv.set(2, 1, yAxis.z);
+    Minv.set(2, 2, zAxis.z);
 
-    Minv.setIndex(3, 0, -(xAxis.dot(cameraPosition)));
-    Minv.setIndex(3, 1, -(yAxis.dot(cameraPosition)));
-    Minv.setIndex(3, 2, -(zAxis.dot(cameraPosition)));
-    Minv.setIndex(3, 3, 1);
+    Minv.set(3, 0, -(xAxis.dot(cameraPosition)));
+    Minv.set(3, 1, -(yAxis.dot(cameraPosition)));
+    Minv.set(3, 2, -(zAxis.dot(cameraPosition)));
+    Minv.set(3, 3, 1);
 
     /* M
       xAxis.x, xAxis.y, xAxis.z, 0,
@@ -1454,9 +1564,9 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
     [0, 0, 1, 0],
     [x, y, z, 1]
     */
-    out.setIndex(3, 0, values.x || 0);
-    out.setIndex(3, 1, values.y || 0);
-    out.setIndex(3, 2, values.z || 0);
+    out.set(3, 0, values.x || 0);
+    out.set(3, 1, values.y || 0);
+    out.set(3, 2, values.z || 0);
     return out;
   }
 
@@ -1473,9 +1583,9 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
     [0, 0, z, 0],
     [0, 0, 0, 1]
     */
-    out.setIndex(0, 0, dims.x || 1);
-    out.setIndex(1, 1, dims.y || 1);
-    out.setIndex(2, 2, dims.z || 1);
+    out.set(0, 0, dims.x || 1);
+    out.set(1, 1, dims.y || 1);
+    out.set(2, 2, dims.z || 1);
     return out;
   }
 
@@ -1546,171 +1656,6 @@ export class MatrixAbstract4x4 extends MatrixAbstract {
 
 }
 
-// ----- NOTE: Pooling ----- //
-
-const MatrixPoolMixin = superclass => class extends superclass {
-
-  /**
-   * Get an object from the pool for this class.
-   * This object must be manually released.
-   * This object shares a buffer block with many other pooled objects.
-   * @param {number} nDims
-   * @returns {object}
-   */
-  static create(nrow, ncol = nrow) {
-    const out = this.pool.acquirePersistent(nrow * ncol);
-    out._init(nrow, ncol, out._buffer);
-    return out;
-  }
-
-  /**
-   * Get an object from the pool for this class.
-   * This object need not be released; call flushScratch instead to release all.
-   * @param {number} nrow
-   * @param {number} [ncol]
-   * @returns {object}
-   */
-  static createScratch(nrow, ncol = nrow) {
-    const out = this.pool.acquireScratch(nrow * ncol);
-    out._init(nrow, ncol, out._buffer);
-    return out;
-  }
-
-  /**
-   * Get an object from the pool for this class.
-   * This object need not be released; call flushScratch instead to release all.
-   * @param {number} nObjects
-   * @param {number} nrow
-   * @param {number} [ncol]
-   * @returns {*[]}
-   */
-  static createN(nObjects, nrow, ncol = nrow) {
-    const out = this.pool.acquirePersistentN(nObjects, nrow * ncol);
-    for ( let i = 0; i < nObjects; i += 1 ) out[i]._init(nrow, ncol, out[i]._buffer);
-    return out;
-  }
-
-  /**
-   * Get an object from the pool for this class.
-   * This object need not be released; call flushScratch instead to release all.
-   * @param {number} nObjects
-   ** @param {number} nrow
-   * @param {number} [ncol]
-   * @returns {*[]}
-   */
-  static createScratchN(nObjects, nrow, ncol = nrow) {
-    const out =  this.pool.acquireScratchN(nObjects, nrow * ncol);
-    for ( let i = 0; i < nObjects; i += 1 ) out[i]._init(nrow, ncol, out[i]._buffer);
-    return out;
-  }
-
-  /**
-   * Method for creating multiple objects.
-   * These objects should be manually released but use a separate memory block shared
-   * only by them. Getting the _buffer property will show the entire block.
-   * @param {number} nObjects
-   * @param {number} nrow
-   * @param {number} [ncol]
-   * @returns {object[]}
-   */
-  static createBlock(nObjects, nrow, ncol = nrow) {
-    const out =  this.pool.acquireBlock(nObjects, nrow * ncol);
-    for ( let i = 0; i < nObjects; i += 1 ) out[i]._init(nrow, ncol, out[i]._buffer);
-    return out;
-  }
-
-  /**
-   * Create a new point that contains the same values as this one.
-   * @param {HPointAbstract} [out]            Object in which to store the cloned values
-   * @returns {HPointAbstract} The out object
-   */
-  clone(out) {
-    // If out is not provided, use the same memory type as this object.
-    out ||= this._isScratch ? this.constructor.createScratch(this.DIMS) : this.constructor.create(this.DIMS);
-    return super.clone(out);
-  }
-
-  /**
-   * Clone a new matrix from ephemeral scratch memory.
-   * @param {number} nrow
-   * @param {number} ncol
-   * @returns {HPointAbstract}
-   */
-  cloneScratch() {
-    return this.clone(this.constructor.createScratch(this.DIMS))
-  }
-
-  /**
-   * Clone a point from persistent memory.
-   * @param {number} nrow
-   * @param {number} ncol
-   * @returns {HPointAbstract}
-   */
-  clonePersistent() {
-    return this.clone(this.constructor.create(this.DIMS));
-  }
-}
-
-
-
-
-export class Matrix extends mix(MatrixAbstract).with(PoolableMixin, VariableBlockPoolableMixin, MatrixPoolMixin) {
-
-  static #cachedPool;
-
-  static get pool() { return Matrix.#cachedPool ??= super.pool; }
-
-}
-
-export class Matrix3x3 extends mix(MatrixAbstract3x3).with(PoolableMixin, MatrixPoolMixin) {
-
-  /** @type {object} */
-  static BUFFER_OPTS = {
-    maxScratch: 1e05,         /** @type {number} */
-    maxPersistent: 1e04,      /** @type {number} */
-    stride: 9,                /** @type {number} */
-  };
-
-  static #cachedPool;
-
-  static get pool() { return Matrix.#cachedPool ??= super.pool; }
-
-  static create() { return super.create(3, 3); }
-
-  static createScratch() { return super.createScratch(3, 3); }
-
-  static createN(nObjects) { return super.createN(nObjects, 3, 3); }
-
-  static createScratchN(nObjects) { return super.createScratchN(nObjects, 3, 3); }
-
-  static createBlock(nObjects) { return super.createBlock(nObjects, 3, 3); }
-
-}
-
-export class Matrix4x4 extends mix(MatrixAbstract4x4).with(PoolableMixin, MatrixPoolMixin) {
-
-  /** @type {object} */
-  static BUFFER_OPTS = {
-    maxScratch: 1e05,         /** @type {number} */
-    maxPersistent: 1e04,      /** @type {number} */
-    stride: 16,               /** @type {number} */
-  };
-
-  static #cachedPool;
-
-  static get pool() { return Matrix.#cachedPool ??= super.pool; }
-
-  static create() { return super.create(4, 4); }
-
-  static createScratch() { return super.createScratch(4, 4); }
-
-  static createN(nObjects) { return super.createN(nObjects, 4, 4); }
-
-  static createScratchN(nObjects) { return super.createScratchN(nObjects, 4, 4); }
-
-  static createBlock(nObjects) { return super.createBlock(nObjects, 4, 4); }
-}
-
 // ----- NOTE: Helper functions ----- //
 
 /**
@@ -1742,10 +1687,10 @@ function rotationX(angle, out) {
   [0, -s, c]
   */
 
-  out.setIndex(1, 1, c);
-  out.setIndex(2, 2, c);
-  out.setIndex(1, 2, s);
-  out.setIndex(2, 1, -s);
+  out.set(1, 1, c);
+  out.set(2, 2, c);
+  out.set(1, 2, s);
+  out.set(2, 1, -s);
   return out;
 }
 
@@ -1777,10 +1722,10 @@ function rotationY(angle, out) {
   [0, 1, 0],
   [-s, 0, c]
   */
-  out.setIndex(0, 0, c);
-  out.setIndex(2, 2, c);
-  out.setIndex(2, 0, -s);
-  out.setIndex(0, 2, s);
+  out.set(0, 0, c);
+  out.set(2, 2, c);
+  out.set(2, 0, -s);
+  out.set(0, 2, s);
   return out;
 }
 
@@ -1812,10 +1757,10 @@ function rotationZ(angle, out) {
     [-s, c, 0],
     [0, 0, 1]
   */
-  out.setIndex(0, 0, c);
-  out.setIndex(1, 1, c);
-  out.setIndex(1, 0, -s);
-  out.setIndex(0, 1, s);
+  out.set(0, 0, c);
+  out.set(1, 1, c);
+  out.set(1, 0, -s);
+  out.set(0, 1, s);
   return out;
 }
 
@@ -1832,9 +1777,9 @@ function rotationXYZ(angles, out) {
   const angleZ = angles.z;
 
   out = angleX ? out.constructor.rotationX(angleX, out)
-      : angleY ? out.constructor.rotationY(angleY, out)
+      : angleY ? out.constructor.rotationY(angleY, out)  /* eslint-disable-line indent */
       : angleZ ? out.constructor.rotationZ(angleZ, out)
-      : out.identity();
+      : out.identity();                                  /* eslint-disable-line indent */
 
   if ( angleX && angleY ) {
     using rotY = out.constructor.rotationY(angleY);

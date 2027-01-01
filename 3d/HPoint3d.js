@@ -5,7 +5,7 @@
 "use strict";
 
 import * as Point3dUtils from "./kernelPoint3d.js";
-import { snapToInteger } from "./util.js";
+import { snapToInteger } from "../util.js";
 import { EPSILON } from "../const.js";
 
 export class HPoint3d {
@@ -13,7 +13,7 @@ export class HPoint3d {
   /** @type {number} */
   _offset = 0;
 
-  /** @type {TypedArray} */
+  /** @type {TypedArray|[]} */
   _buffer;
 
   /** @type {number} */
@@ -64,10 +64,12 @@ export class HPoint3d {
   /** @type {number} */
   set w(value) { this._w = value; }
 
-  constructor(buff, off) {
-    this._offset = off || 0;
-    this._buffer = buff || new Array(4); // Much faster than small Float64Array
+  constructor(buff = new Array(4), off = 0) {
+    this._offset = off;
+    this._buffer = buff; // Array(4) is much faster than a small Float64Array
   }
+
+  // ----- NOTE: Buffer views ----- //
 
   /**
    * Cursor view: shift the view along the buffer.
@@ -75,7 +77,18 @@ export class HPoint3d {
    * @returns {this}
    */
   bind(n = 0) {
-    this._offset = n * 4;
+    this._offset += (n * 4);
+    return this;
+  }
+
+  /**
+   * Set a new buffer view, reusing this object.
+   * @param {TypedArray|[]} buffer
+   * @param {number} offset
+   */
+  setView(buffer = this._buffer, offset = this._offset) {
+    this._buffer = buffer;
+    this._offset = offset;
     return this;
   }
 
@@ -199,17 +212,28 @@ export class HPoint3d {
   }
 
   /**
+   * Create a buffer that holds multiple points.
+   * @param {number} n
+   * @param {class} [bufferClass = Array]
+   * @param {boolean} [createClass=true]    Also build the point class pointing to the first?
+   * @returns {HPoint3d|Array|Float64Array|Float32Array}
+   */
+  static createNArray(n, bufferClass = Array, createClass = true) {
+    const buffer = new bufferClass(n * 4);
+    if ( createClass ) return new this(buffer);
+    return buffer;
+  }
+
+  /**
    * Create multiple point objects that share a buffer.
-   * @number {opts}
    * @param {number} [n]
-   * @param {Float64Array|[]} [buffer]
+   * @param {class} [bufferClass = Array]
    * @returns {HPoint3d[]}
    */
-  static createN(n, buffer, offset = 0) {
-    n ??= buffer ? buffer.length / 4 : 1;
-    buffer ??= new Float64Array(n);
+  static createN(n, bufferClass=Array) {
+    const buffer = new bufferClass(n * 4);
     const out = Array(n);
-    for ( let i = 0; i < n; i += 1 ) out[i] = new this(buffer, offset + (i * 4));
+    for ( let i = 0; i < n; i += 1 ) out[i] = new this(buffer, i * 4);
     return out;
   }
 
@@ -645,7 +669,10 @@ export class HPoint3d {
     return this.multiplyScalar(1 / this._w);
   }
 
-  euclideanNormalization = this.prototype.perspectiveDivide;
+  euclideanNormalization() {
+    if ( this.isNormalizedEuclidean ) return this;
+    return this.multiplyScalar(1 / this._w);
+  }
 
   /**
    * Spherical normalization. Point or vector normalized to 1.

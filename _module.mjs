@@ -1,26 +1,29 @@
 /** @module HGeom */
 
-export { BufferManager, Pool, PoolableMixin } from "./utils/Pool.js";
-
-// Abstract is without pooling, HPoint is with pooling.
-// export { HPointAbstract, HPoint } from "./HPointAbstract.js";
-// export { HPoint2dAbstract, HPoint2d } from "./2d/HPoint2d.js";
-// export { HPoint3dAbstract, HPoint3d } from "./3d/HPoint3d.js";
-/*
-export {
-  MatrixAbstract,
-  MatrixAbstract3x3,
-  MatrixAbstract4x4,
-  Matrix,
-  Matrix3x3,
-  Matrix4x4,
-  } from "./Matrix.js";
-*/
-
-export * as bench from "./utils/_module.mjs";
-
-export * from "./Point3d.js";
+export * as bench from "./utils/_bench_module.mjs";
 export * as benchPoints from "./utils/bench_points.js";
+
+export * as CONST from "./const.js"
+export * as util from "./util.js";
+
+export * from "./Matrix.js";
+
+
+// 2d
+export * from "./2d/HPoint2d.js";
+export * from "./2d/HPoint2dObj.js";
+export * from "./2d/Edge2d.js";
+export * from "./2d/Line2d.js";
+export * from "./2d/Polygon2d.js";
+export * from "./2d/Segment2d.js";
+export * from "./2d/AABB.js";
+
+// 3d
+export * from "./3d/HPoint3d.js";
+export * from "./3d/HPoint3dObj.js";
+export * from "./3d/Polygon3d.js";
+
+
 
 /*
 export { Matrix } from "./Matrix.js";

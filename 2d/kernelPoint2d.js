@@ -3,6 +3,7 @@
 */
 "use strict";
 /* eslint no-unused-vars: ["error", { "argsIgnorePattern": "^_" }] */
+/* eslint-disable no-multi-spaces */
 
 
 /* Scalar kernels
@@ -20,9 +21,9 @@ No classes. Only numbers and (array, offset)
  * @param {number} w          W coordinate
  * @returns {number}
  */
-export const mulX = (m, mo, x, y, w) => m[mo] * x + m[mo + 1] * y + m[mo + 2] * w;
-export const mulY = (m, mo, x, y, w) => m[mo + 3] * x + m[mo + 4] * y + m[mo + 5] * w;
-export const mulW = (m, mo, x, y, w) => m[mo + 6] * x + m[mo + 7] * y + m[mo + 8] * w;
+export const mulX = (m, mo, x, y, w) => (m[mo] * x) + (m[mo + 1] * y) + (m[mo + 2] * w);
+export const mulY = (m, mo, x, y, w) => (m[mo + 3] * x )+ (m[mo + 4] * y) + (m[mo + 5] * w);
+export const mulW = (m, mo, x, y, w) => (m[mo + 6] * x) + (m[mo + 7] * y) + (m[mo + 8] * w);
 
 /**
  * Transform a 2d homogenous point by a 3x3 matrix.
@@ -52,7 +53,6 @@ export function transform(m, mo, src, so) {
 export function transformPoints(m, mo, src, so, n) {
   for (let i = 0; i < n; i++, so += 3) transform(m, mo, src, so);
 }
-
 
 
 // ----- NOTE: Add, subtract, multiply, divide ----- //
@@ -141,8 +141,8 @@ export function divide(a, ao, b, bo) {
  */
 export function min(a, ao, b, bo) {
   a[ao]     = Math.min(a[ao], b[bo]);
-  a[ao + 1] = Math.min(a[ao + 1], b[bo + 1];
-  a[ao + 2] = Math.min(a[ao + 2], b[bo + 2];
+  a[ao + 1] = Math.min(a[ao + 1], b[bo + 1]);
+  a[ao + 2] = Math.min(a[ao + 2], b[bo + 2]);
 }
 
 /**
@@ -154,10 +154,9 @@ export function min(a, ao, b, bo) {
  */
 export function max(a, ao, b, bo) {
   a[ao]     = Math.max(a[ao], b[bo]);
-  a[ao + 1] = Math.max(a[ao + 1], b[bo + 1];
-  a[ao + 2] = Math.max(a[ao + 2], b[bo + 2];
+  a[ao + 1] = Math.max(a[ao + 1], b[bo + 1]);
+  a[ao + 2] = Math.max(a[ao + 2], b[bo + 2]);
 }
-
 
 
 // ----- NOTE: Scalar ----- //
@@ -448,8 +447,6 @@ export function cAlmostEqual(a, ao, b, bo, epsilon = 1e-06) {
 }
 
 
-
-
 // ----- NOTE: Static math ----- //
 
 /**
@@ -493,12 +490,12 @@ export function lerpProject(a, ao, b, bo, t, dst, dof) {
  */
 export function scalarTriple(a, ao, b, bo, c, co) {
   // Vectors, so w should be 0 and is ignored here.
-  const ax = a[ao], ay = a[ao + 1], az = a[ao + 2];
-  const bx = b[bo], by = b[bo + 1], bz = b[bo + 2];
-  const cx = b[bo], cy = b[bo + 1], cz = b[bo + 2];
-  return ax * ((by * cz) - (bz * cy))
-       - ay * ((bx * cz) - (bz * cx))
-       + az * ((bx * cy) - (by * cx));
+  const ax = a[ao], ay = a[ao + 1], az = a[ao + 2]; /* eslint-disable-line one-var */
+  const bx = b[bo], by = b[bo + 1], bz = b[bo + 2]; /* eslint-disable-line one-var */
+  const cx = c[bo], cy = c[co + 1], cz = c[co + 2]; /* eslint-disable-line one-var */
+  return (ax * ((by * cz) - (bz * cy)))
+       - (ay * ((bx * cz) - (bz * cx)))
+       + (az * ((bx * cy) - (by * cx)));
 }
 
 /**
@@ -595,12 +592,12 @@ export function cross2dResult(a, ao, b, bo, dst, dof) {
  * @returns {number}
  */
 export function scalarTriple3(a, ao, b, bo, c, co) {
-  const ax = a[ao], ay = a[ao + 1], aw = a[ao + 2];
-  const bx = b[bo], by = b[bo + 1], bw = b[bo + 2];
-  const cx = c[co], cy = c[co + 1], cw = c[co + 2];
+  const ax = a[ao], ay = a[ao + 1], aw = a[ao + 2]; /* eslint-disable-line one-var */
+  const bx = b[bo], by = b[bo + 1], bw = b[bo + 2]; /* eslint-disable-line one-var */
+  const cx = c[co], cy = c[co + 1], cw = c[co + 2]; /* eslint-disable-line one-var */
 
   // Volume of parallelepiped in 3D (x, y, w)
-  return ax * (by * cw - bw * cy)
-       - ay * (bx * cw - bw * cx)
-       + aw * (bx * cy - by * cx);
+  return (ax * ((by * cw) - (bw * cy)))
+       - (ay * ((bx * cw) - (bw * cx)))
+       + (aw * ((bx * cy) - (by * cx)));
 }

@@ -584,7 +584,10 @@ export class HPoint2dObj {
     return this.multiplyScalar(1 / this._w);
   }
 
-  euclideanNormalization = this.prototype.perspectiveDivide;
+  euclideanNormalization() {
+    if ( this.isNormalizedEuclidean ) return this;
+    return this.multiplyScalar(1 / this._w);
+  }
 
   /**
    * Spherical normalization.

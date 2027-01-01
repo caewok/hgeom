@@ -5,7 +5,7 @@
 "use strict";
 
 import * as Point3dUtils from "./kernelPoint3d.js";
-import { snapToInteger } from "./util.js";
+import { snapToInteger } from "../util.js";
 import { EPSILON } from "../const.js";
 
 export class HPoint3dObj {
@@ -641,7 +641,10 @@ export class HPoint3dObj {
     return this.multiplyScalar(1 / this._w);
   }
 
-  euclideanNormalization = this.prototype.perspectiveDivide;
+  euclideanNormalization () {
+    if ( this.isNormalizedEuclidean ) return this;
+    return this.multiplyScalar(1 / this._w);
+  }
 
   /**
    * Spherical normalization. Point or vector normalized to 1.

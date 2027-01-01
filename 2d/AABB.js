@@ -3,7 +3,7 @@
 /* eslint no-unused-vars: ["error", { "argsIgnorePattern": "^_" }] */
 "use strict";
 
-import { PointArray } from "./HPointAbstract.js";
+import { HPoint2d } from "./HPoint2d.js";
 
 /**
  * Axis-aligned bounding box.
@@ -14,20 +14,26 @@ import { PointArray } from "./HPointAbstract.js";
 
 export class AABB {
 
-  static DIMS = 2;
+  static DIMS = 2; // Number of coordinate dimensions.
 
-  static pointClass = PointArray;
+  static pointClass = Array;
 
-  /** @type {Point2d} */
+  /** @type {number} */
+  _offset = 0;
+
+  /** @type {TypedArray|[]} */
+  _buffer;
+
+  /** @type {HPoint2d} */
   _min;
 
-  /** @type {Point2d} */
+  /** @type {HPoint2d} */
   _max;
-  
+
   get min() { return this._min; }
-  
+
   get max() { return this._max; }
-  
+
   set min(value) {
     this._min.copyFrom(value);
     this._min.euclideanNormalization();
@@ -38,14 +44,14 @@ export class AABB {
     this._max.euclideanNormalization();
   }
 
-  [Symbol.dispose]() { this.release(); }
-
-  release() {
-    this._min.release();
-    this._max.release();
-    this._min = null;
-    this._max = null;
+  constructor(buff = new Array((this.constructor.DIMS + 1) * 2), off = 0) {
+    this._offset = off;
+    this._buffer = buff;
   }
+
+
+
+
 
   /**
    * Copy this AABB to another.
@@ -75,7 +81,7 @@ export class AABB {
     max.w = 1;
     return this;
   }
-  
+
   /**
    * Normalize min and max as necessary.
    * Done in place.
@@ -175,7 +181,7 @@ export class AABB {
   containsPoint(p, axes, epsilon) {
     axes ??= this.constructor.axes;
     const { min, max } = this;
-    
+
     // AABB min/max is already normalized using setter.
     p.euclideanNormalization();
     for ( let i = 0, n = this.constructor.DIMS; i < n; i += 1 ) {
@@ -214,7 +220,7 @@ export class AABB {
     let tmin = -Infinity;
     let tmax = Infinity;
     const { a, b } = segment;
-    a.euclideanNormalization(); // Set to p0 below, so must be normalized. 
+    a.euclideanNormalization(); // Set to p0 below, so must be normalized.
     using rayDirection = b.subtract(a); // Vector, so not normalized (handled in subtract).
 
     for ( let i = 0, n = this.constructor.DIMS; i < n; i += 1 ) {
