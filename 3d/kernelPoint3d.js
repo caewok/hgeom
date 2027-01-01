@@ -465,6 +465,53 @@ export function cAlmostEqual(a, ao, b, bo, epsilon = 1e-06) {
       && (a[ao + 3] * w2).almostEqual(b[bo + 3] * w1, epsilon);
 }
 
+/**
+ * Take the min of this and another in terms of x, y, and z.
+ * @param {TypedArray} a      Point array
+ * @param {number} ao         Offset for start of a in array
+ * @param {TypedArray} b      Point array
+ * @param {number} bo         Start of the data (offset) in the b array
+ */
+export function cMin(a, ao, b, bo) {
+  const w1 = a[ao + 2];
+  const w2 = b[bo + 2];
+  if ( w1 === w2 ) return min(a, ao, b, bo);
+
+  // If either w is negative, multiply through so the signs are correct.
+  if ( w1 < 0 ) { cMultiplyScalar(a, ao, -1); w1 *= -1; }
+  if ( w2 < 0 ) { cMultiplyScalar(a, ao, -1); w2 *= -1; }
+
+  // Now the ws should both be positive, so use GCD to compare.
+  a[ao]     = Math.min(a[ao] * w2, b[bo] * w1);
+  a[ao + 1] = Math.min(a[ao + 1] * w2 , b[bo + 1] * w1);
+  a[ao + 2] = Math.min(a[ao + 2] * w2 , b[bo + 2] * w1);
+  a[ao + 3] = w1 * w2;
+}
+
+/**
+ * Take the max of this and another in terms of x, y, and z.
+ * @param {TypedArray} a      Point array
+ * @param {number} ao         Offset for start of a in array
+ * @param {TypedArray} b      Point array
+ * @param {number} bo         Start of the data (offset) in the b array
+ */
+export function cMax(a, ao, b, bo) {
+  let w1 = a[ao + 2];
+  let w2 = b[bo + 2];
+  if ( w1 === w2 ) return max(a, ao, b, bo);
+
+  // If either w is negative, multiply through so the signs are correct.
+  if ( w1 < 0 ) { cMultiplyScalar(a, ao, -1); w1 *= -1; }
+  if ( w2 < 0 ) { cMultiplyScalar(a, ao, -1); w2 *= -1; }
+
+  // Now the ws should both be positive, so use GCD to compare.
+  a[ao]     = Math.max(a[ao] * w2, b[bo] * w1);
+  a[ao + 1] = Math.max(a[ao + 1] * w2 , b[bo + 1] * w1);
+  a[ao + 2] = Math.max(a[ao + 2] * w2 , b[bo + 2] * w1);
+  a[ao + 3] = w1 * w2;
+}
+
+
 
 // ----- NOTE: Static math ----- //
 
