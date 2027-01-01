@@ -1,12 +1,10 @@
 /* globals
 HGEOM,
-Hooks,
 */
 "use strict";
 
 import * as lib from "./_module.mjs";
 import { MODULE_ID, VERSION } from "./const.js"
-import { registerTests } from "./tests/index.js";
 // import { CONFIG } from "./config.js";
 
 // Self-executing.
@@ -49,12 +47,3 @@ function isNewerVersion(testV, targetV) {
   }
   return false;
 }
-
-/**
- * On the init hook, register tests.
- * Only register for the controlling module, not every module.
- */
-Hooks.on("init", () => {
-  if ( HGEOM.CONFIG.controllingModule !== MODULE_ID ) return;
-  Hooks.on("quenchReady", registerTests);
-});

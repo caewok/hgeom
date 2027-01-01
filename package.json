@@ -1,0 +1,14 @@
+{
+  "name": "hgeom",
+  "version": "0.0.1",
+  "description": "Homogeneous geometry library for JavaScript",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.js\""
+  }
+}

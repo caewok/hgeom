@@ -1,275 +1,100 @@
-/* globals
-HGEOM,
-*/
-"use strict";
+import { beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { MatrixAbstract as Matrix, Matrix4x4 } from "../Matrix.js";
 
-export function runTests(context) {
-  const { describe, it, expect, beforeEach } = context;
-  const HPoint3d = HGEOM.HPoint3d;
-  const Matrix = HGEOM.Matrix;
+const values = m => Array.from({ length: m.nrow * m.ncol }, (_, i) => m._buffer[m._offset + i]);
+const closeTo = (actual, expected, delta = 1e-6) =>
+  assert.ok(Math.abs(actual - expected) <= delta, `${actual} is not within ${delta} of ${expected}`);
+const assertMatrix = (actual, rows) => {
+  assert.equal(actual.nrow, rows.length);
+  assert.equal(actual.ncol, rows[0].length);
+  assert.deepEqual(values(actual), rows.flat());
+};
 
-  describe("Matrix Construction & Indexing", () => {
-    it("should create an empty matrix with correct dimensions", () => {
-      const mat = Matrix.empty(3, 2);
-      expect(mat.nrow).to.equal(3);
-      expect(mat.ncol).to.equal(2);
-      expect(mat.size).to.equal(6);
-    });
-
-    it("should create an identity matrix", () => {
-      const mat = Matrix.identity(3);
-      expect(mat.getIndex(0, 0)).to.equal(1);
-      expect(mat.getIndex(1, 1)).to.equal(1);
-      expect(mat.getIndex(2, 2)).to.equal(1);
-      expect(mat.getIndex(0, 1)).to.equal(0);
-    });
-
-    it("should set and get values correctly", () => {
-      const mat = Matrix.zeroes(2, 2);
-      mat.setIndex(0, 1, 5);
-      expect(mat.getIndex(0, 1)).to.equal(5);
-      // Verify row-major layout: [0, 5, 0, 0]
-      expect(mat.arr[1]).to.equal(5);
-    });
+describe("Matrix construction and indexing", () => {
+  it("creates an empty matrix with the given dimensions", () => {
+    const mat = Matrix.empty(3, 2);
+    assert.deepEqual([mat.nrow, mat.ncol, mat.DIMS], [3, 2, 6]);
   });
 
-  describe("Matrix Math Operations", () => {
-    let matA, matB;
-
-    beforeEach(() => {
-      matA = Matrix.from2dArray([
-        [1, 2],
-        [3, 4]
-      ]);
-      matB = Matrix.from2dArray([
-        [5, 6],
-        [7, 8]
-      ]);
-    });
-
-    it("should add two matrices", () => {
-      const result = matA.add(matB);
-      expect(Array.from(result.arr)).to.deep.equal([6, 8, 10, 12]);
-    });
-
-    it("should subtract two matrices", () => {
-      const result = matB.subtract(matA);
-      expect(Array.from(result.arr)).to.deep.equal([4, 4, 4, 4]);
-    });
-
-    it("should transpose a matrix", () => {
-      const trans = matA.transpose();
-      // [1, 2]     [1, 3]
-      // [3, 4]  -> [2, 4]
-      expect(trans.getIndex(0, 1)).to.equal(3);
-      expect(trans.getIndex(1, 0)).to.equal(2);
-    });
+  it("creates an identity matrix", () => {
+    const mat = Matrix.empty(3).identity();
+    assert.deepEqual(values(mat), [1, 0, 0, 0, 1, 0, 0, 0, 1]);
   });
 
-  describe("Matrix row and column manipulation", () => {
-    let matA;
-    beforeEach(() => {
-      matA = Matrix.from2dArray([
-        [0, 1, 2, 3],
-        [4, 5, 6, 7],
-        [8, 9, 10, 11],
-      ]);
-    });
+  it("sets and gets values in row-major order", () => {
+    const mat = Matrix.empty(2, 2);
+    mat.set(0, 1, 5);
+    assert.equal(mat.get(0, 1), 5);
+    assert.equal(mat._buffer[mat._offset + 1], 5);
+  });
+});
 
-    it("should remove the first row row", () => {
-      const expected = Matrix.from2dArray([
-        [4, 5, 6, 7],
-        [8, 9, 10, 11],
-      ]);
-      const result = matA.dropRow(0);
-      expect(result.equals(expected)).to.be.true;
-    });
-
-    it("should remove a middle row", () => {
-      const expected = Matrix.from2dArray([
-        [0, 1, 2, 3],
-        [8, 9, 10, 11],
-      ]);
-      const result = matA.dropRow(1);
-      expect(result.equals(expected)).to.be.true;
-    });
-    
-    it("should remove the last row", () => {
-      const expected = Matrix.from2dArray([
-        [0, 1, 2, 3],
-        [4, 5, 6, 7],
-      ]);
-      const result = matA.dropRow(2);
-      expect(result.equals(expected)).to.be.true;
-    });
-
-    it("should remove the first column", () => {
-      const expected = Matrix.from2dArray([
-        [1, 2, 3],
-        [5, 6, 7],
-        [9, 10, 11],
-      ]);
-      const result = matA.dropColumn(0);
-      expect(result.equals(expected)).to.be.true;
-    });
-
-    it("should remove a middle column", () => {
-      const expected = Matrix.from2dArray([
-        [0, 1, 3],
-        [4, 5, 7],
-        [8, 9, 11],
-      ]);
-      const result = matA.dropColumn(2);
-      expect(result.equals(expected)).to.be.true;
-    });
-
-    it("should remove the last column", () => {
-      const expected = Matrix.from2dArray([
-        [0, 1, 2],
-        [4, 5, 6],
-        [8, 9, 10],
-      ]);
-      const result = matA.dropColumn(3);
-      expect(result.equals(expected)).to.be.true;
-    });
-
-    it("should add the first row", () => {
-      const expected = Matrix.from2dArray([
-        [12, 13, 14, 15],
-        [0, 1, 2, 3],
-        [4, 5, 6, 7],
-        [8, 9, 10, 11],
-      ]);
-      const result = matA.addRow(0, [12, 13, 14, 15]);
-      expect(result.equals(expected)).to.be.true;
-    });
-
-    it("should add a middle row", () => {
-      const expected = Matrix.from2dArray([
-        [0, 1, 2, 3],
-        [4, 5, 6, 7],
-        [12, 13, 14, 15],
-        [8, 9, 10, 11],
-      ]);
-      const result = matA.addRow(2, [12, 13, 14, 15]);
-      expect(result.equals(expected)).to.be.true;
-    });
-
-    it("should add the last row", () => {
-      const expected = Matrix.from2dArray([
-        [0, 1, 2, 3],
-        [4, 5, 6, 7],
-        [8, 9, 10, 11],
-        [12, 13, 14, 15],
-      ]);
-      const result = matA.addRow(3, [12, 13, 14, 15]);
-      expect(result.equals(expected)).to.be.true;
-    });
-
-    it("should add the first column", () => {
-      const expected = Matrix.from2dArray([
-        [12, 0, 1, 2, 3],
-        [13, 4, 5, 6, 7],
-        [14, 8, 9, 10, 11],
-      ]);
-      const result = matA.addColumn(0, [12, 13, 14]);
-      expect(result.equals(expected)).to.be.true;
-    });
-
-    it("should add a middle column", () => {
-      const expected = Matrix.from2dArray([
-        [0, 1, 12, 2, 3],
-        [4, 5, 13, 6, 7],
-        [8, 9, 14, 10, 11],
-      ]);
-      const result = matA.addColumn(2, [12, 13, 14]);
-      expect(result.equals(expected)).to.be.true;
-    });
-    
-    it("should add the last column", () => {
-      const expected = Matrix.from2dArray([
-        [0, 1, 2, 3, 12],
-        [4, 5, 6, 7, 13],
-        [8, 9, 10, 11, 14],
-      ]);
-      const result = matA.addColumn(4, [12, 13, 14]);
-      expect(result.equals(expected)).to.be.true;
-    });
-
-  })
-
-  describe("Multiplication", () => {
-    it("should multiply two 2x2 matrices", () => {
-      const A = Matrix.from2dArray([[1, 2], [3, 4]]);
-      const B = Matrix.from2dArray([[5, 6], [7, 8]]);
-      const result = A.multiply(B);
-      // [1*5 + 2*7, 1*6 + 2*8] -> [19, 22]
-      // [3*5 + 4*7, 3*6 + 4*8] -> [43, 50]
-      expect(Array.from(result.arr)).to.deep.equal([19, 22, 43, 50]);
-    });
+describe("Matrix math", () => {
+  let a;
+  let b;
+  beforeEach(() => {
+    a = Matrix.from2dArray([[1, 2], [3, 4]]);
+    b = Matrix.from2dArray([[5, 6], [7, 8]]);
   });
 
-  describe("3D Transformations", () => {
-    it("should create a valid translation matrix", () => {
-      const mat = Matrix.translation({ x: 5, y: 10, z: 15 });
-      // In row-major [1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1]
-      expect(mat.getIndex(3, 0)).to.equal(5);
-      expect(mat.getIndex(3, 1)).to.equal(10);
-      expect(mat.getIndex(3, 2)).to.equal(15);
-    });
+  it("adds", () => assertMatrix(a.add(b), [[6, 8], [10, 12]]));
+  it("subtracts", () => assertMatrix(b.subtract(a), [[4, 4], [4, 4]]));
+  it("transposes", () => assertMatrix(a.transpose(), [[1, 3], [2, 4]]));
+  it("multiplies", () => assertMatrix(a.multiply(b), [[19, 22], [43, 50]]));
+});
 
-    it("should create a valid rotationX matrix", () => {
-      const angle = Math.PI / 2; // 90 degrees
-      const mat = Matrix.rotationX(angle);
-      // cos(90)=0, sin(90)=1
-      expect(mat.getIndex(1, 1)).to.be.closeTo(0, 1e-7);
-      expect(mat.getIndex(1, 2)).to.be.closeTo(1, 1e-7);
-    });
+describe("Matrix row and column manipulation", () => {
+  const start = [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]];
+  const row = [12, 13, 14, 15];
+  const column = [12, 13, 14];
+  const make = () => Matrix.from2dArray(start);
+
+  for ( const idx of [0, 1, 2] ) {
+    it(`drops row ${idx}`, () => assertMatrix(make().dropRow(idx), start.toSpliced(idx, 1)));
+  }
+  for ( const idx of [0, 2, 3] ) {
+    it(`drops column ${idx}`, () => assertMatrix(make().dropColumn(idx), start.map(r => r.toSpliced(idx, 1))));
+  }
+  for ( const idx of [0, 2, 3] ) {
+    it(`adds a row at ${idx}`, () => assertMatrix(make().addRow(idx, row), start.toSpliced(idx, 0, row)));
+  }
+  for ( const idx of [0, 2, 4] ) {
+    it(`adds a column at ${idx}`, () => assertMatrix(
+      make().addColumn(idx, column),
+      start.map((r, i) => r.toSpliced(idx, 0, column[i]))
+    ));
+  }
+});
+
+describe("Matrix transformations", () => {
+  // Matrix.js puts translation in the last row (row vectors). The point kernels use column
+  // vectors. See the Matrix.translation tests in the HPoint test files.
+  it("creates a translation matrix", () => {
+    const mat = Matrix4x4.translation({ x: 5, y: 10, z: 15 });
+    assert.deepEqual([mat.get(3, 0), mat.get(3, 1), mat.get(3, 2)], [5, 10, 15]);
   });
 
-  describe("Linear Algebra", () => {
-    it("should calculate the determinant of a 2x2 matrix", () => {
-      const mat = Matrix.from2dArray([[3, 8], [4, 6]]);
-      // (3*6) - (8*4) = 18 - 32 = -14
-      expect(mat.determinant()).to.equal(-14);
-    });
+  it("creates a rotation matrix around x", () => {
+    const mat = Matrix4x4.rotationX(Math.PI / 2);
+    closeTo(mat.get(1, 1), 0);
+    closeTo(mat.get(1, 2), 1);
+  });
+});
 
-    it("should invert a 2x2 matrix", () => {
-      const mat = Matrix.from2dArray([[4, 7], [2, 6]]);
-      const inv = mat.invert();
-      const identity = mat.multiply(inv);
-
-      // Matrix * Inverse should be Identity
-      expect(identity.getIndex(0, 0)).to.be.closeTo(1, 1e-6);
-      expect(identity.getIndex(1, 1)).to.be.closeTo(1, 1e-6);
-      expect(identity.getIndex(0, 1)).to.be.closeTo(0, 1e-6);
-    });
-
-    it("should throw an error for non-invertible matrices", () => {
-      const mat = Matrix.from2dArray([[1, 1], [1, 1]]);
-      expect(() => mat.invert()).to.throw("Matrix is not invertible");
-    });
+describe("Matrix linear algebra", () => {
+  it("calculates a 2x2 determinant", () => {
+    assert.equal(Matrix.from2dArray([[3, 8], [4, 6]]).determinant(), -14);
   });
 
-  describe("Foundry Integration & Pooling", () => {
-    it("should share buffers when using fromHPoint", () => {
-      const pt = HPoint3d.build(1, 2, 3);
-      const mat = Matrix.fromHPoint(pt);
-
-      expect(mat.getIndex(0, 0)).to.equal(1);
-
-      // Changing point should change matrix
-      pt.x = 50;
-      expect(mat.getIndex(0, 0)).to.equal(50);
-    });
-
-    it("should release objects back to the pool properly", () => {
-      const mat = Matrix.create(2, 2);
-      mat.release();
-
-      // After release, properties should be reset per onRelease()
-      expect(mat.nrow).to.equal(0);
-      expect(mat.arr).to.be.empty;
-    });
+  it("inverts a 2x2 matrix", () => {
+    const mat = Matrix.from2dArray([[4, 7], [2, 6]]);
+    const inv = mat.invert();
+    const product = Matrix.from2dArray([[4, 7], [2, 6]]).multiply(inv);
+    [1, 0, 0, 1].forEach((v, i) => closeTo(values(product)[i], v));
   });
-}
+
+  it("throws for a non-invertible matrix", () => {
+    assert.throws(() => Matrix.from2dArray([[1, 1], [1, 1]]).invert(), /Matrix is not invertible/);
+  });
+});

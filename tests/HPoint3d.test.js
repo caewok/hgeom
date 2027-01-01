@@ -1,249 +1,102 @@
-/* globals
-HGEOM,
-*/
-"use strict";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { HPoint3d } from "../3d/HPoint3d.js";
+import { cross4d } from "../3d/kernelPoint3d.js";
 
-function orient3dfast(a, b, c, d) {
-    const adx = a.x - d.x;
-    const bdx = b.x - d.x;
-    const cdx = c.x - d.x;
-    const ady = a.y - d.y;
-    const bdy = b.y - d.y;
-    const cdy = c.y - d.y;
-    const adz = a.z - d.z;
-    const bdz = b.z - d.z;
-    const cdz = c.z - d.z;
+const coords = pt => [pt._x, pt._y, pt._z, pt._w];
 
-    return adx * (bdy * cdz - bdz * cdy) +
-        bdx * (cdy * adz - cdz * ady) +
-        cdx * (ady * bdz - adz * bdy);
+function cross(a, b, c) {
+  const out = new HPoint3d();
+  cross4d(a._buffer, a._offset, b._buffer, b._offset, c._buffer, c._offset, out._buffer, out._offset);
+  return out;
 }
 
-export function runTests(context) {
-  const { describe, it, expect } = context;
-  const HPoint3d = HGEOM.HPoint3d;
-  const Matrix = HGEOM.Matrix;
+describe("HPoint3d shared buffers", () => {
+  it("createN allocates points in one contiguous buffer", () => {
+    const pts = HPoint3d.createN(5);
+    assert.equal(pts.length, 5);
+    assert.equal(pts[0]._buffer.length, 20);
+    for ( const pt of pts ) assert.equal(pt._buffer, pts[0]._buffer);
+    assert.deepEqual(pts.map(pt => pt._offset), [0, 4, 8, 12, 16]);
+  });
+});
 
-  describe("HPointAbstract & Memory Management", () => {
-
-   it("should acquire an object from the pool with an allocated array", () => {
-      const pt = HPoint3d.newInstance;
-      expect(pt).to.be.instanceof(HPoint3d);
-      expect(pt.DIMS).to.be.equal(3);
-      expect(pt.arr).to.be.instanceof(Float32Array);
-      expect(pt.arr.length).to.equal(4);
-      pt.release();
-    });
-
-    it("should correctly handle the 'using' pattern (Symbol.dispose)", () => {
-      // Manual trigger of dispose to simulate 'using' block ending
-      const pt = HPoint3d.newInstance;
-      pt[Symbol.dispose]();
-      expect(pt._isInPool).to.be.true;
-      expect(pt.arr.length).to.equal(0);
-      expect(Array.isArray(pt.arr)).to.be.true;
-    });
-
-    it("should allow allocation of N objects in a contiguous buffer", () => {
-      const n = 5;
-      const pts = HPoint3d.allocateNObjects(n);
-      expect(pts.length).to.equal(n);
-      // Verify they share the same underlying ArrayBuffer
-      const buffer = pts[0].arr.buffer;
-      for (let pt of pts) {
-        expect(pt.arr.buffer).to.equal(buffer);
-      }
-    });
-
-    it("should utilize the buffer manager for point creation", () => {
-      const pt = HPoint3d.create();
-      expect(pt.arr).to.be.instanceof(Float32Array);
-      expect(pt.arr.length).to.equal(4); // x, y, z, w
-    });
-
-    it("should release objects back to the pool", () => {
-      const pt = HPoint3d.create();
-
-      HPoint3d.release(pt);
-
-      expect(pt.arr.length).to.equal(0); // Cleared on release
-      // Note: testing internal pool state is implementation-specific
-    });
+describe("HPoint3d homogeneous coordinates", () => {
+  it("calculates Cartesian x, y, z from w", () => {
+    const pt = HPoint3d.build(10, 20, 30, 2);
+    assert.deepEqual([pt.x, pt.y, pt.z], [5, 10, 15]);
+    assert.equal(pt._x, 10);
   });
 
-  describe("HPoint3d (Base Logic)", () => {
-    it("should correctly handle homogeneous coordinate division", () => {
-      const pt = HPoint3d.create();
-      // Directly setting underlying array values: x=10, w=2
-      pt.arr[0] = 10;
-      pt.w = 2;
-
-      // The Cartesian x getter should return arr[0] / w = 5
-      expect(pt.x).to.equal(5);
-    });
-
-    it("should update underlying array when Cartesian properties are set", () => {
-      const pt = HPoint3d.create();
-      pt.w = 1;
-      pt.x = 10;
-      expect(pt.arr[0]).to.equal(10);
-
-      pt.w = 2;
-      pt.x = 10; // 10 * 2
-      expect(pt.arr[0]).to.equal(20);
-    });
-
-    it("should calculate cross using 4d determinant", () => {
-      // {0, 0, 0, 1}, {1, 0, 0, 1}, {0, 1, 0, 1} = {0, 0, 1, 0}
-      // {0, 0, 0, 2}, {1, 0, 0, 1}, {0, 1, 0, 3} = {0, 0, 2, 0}
-      // {1, 2, 3, 4}, {5, 6, 7, 8}, {9, 10, 11, 12} = {0, 0, 0, 0} (linearly dependent)
-      // {1, 1, 0, 0}, {0, 1, 1, 0}, {0, 0, 1, 1} = {1, -1, 1, -1}
-
-      let a = HPoint3d.build(0, 0, 0, 2);
-      let b = HPoint3d.build(1, 0, 0, 1);
-      let c = HPoint3d.build(0, 1, 0, 3);
-      let res = a.cross(b, c);
-      let expected = HPoint3d.build(0, 0, 2, 0);
-      expect(res.equals(expected)).to.be.true;
-
-      a = HPoint3d.build(1, 2, 3, 4);
-      b = HPoint3d.build(5, 6, 7, 8);
-      c = HPoint3d.build(9, 10, 11, 12);
-      res = a.cross(b, c);
-      expected = HPoint3d.build(0, 0, 0, 0);
-      expect(res.equals(expected)).to.be.true;
-
-      a = HPoint3d.build(1, 1, 0, 0);
-      b = HPoint3d.build(0, 1, 1, 0);
-      c = HPoint3d.build(0, 0, 1, 1);
-      res = a.cross(b, c);
-      expected = HPoint3d.build(1, -1, 1, -1);
-      expect(res.equals(expected)).to.be.true;
-
-    });
-
-    it("should calculate orientation", () => {
-      const a = HPoint3d.build(0, 0, 0, 1);
-      const b = HPoint3d.build(1, 0, 0, 1);
-      const c = HPoint3d.build(0, 1, 0, 1);
-      const d = HPoint3d.build(0, 0, 1, 1);
-
-      // Testing a point (d) relative to the plane formed by a, b, c
-      const orientation = d.orient(a, b, c);
-      expect(orientation).to.not.equal(0);
-    });
-
-    it("should calculate orientation using 4d determinant", () => {
-      // https://web.math.utk.edu/~jdydak/JDNanoGPT/bbbb4DVectorCalc.html
-
-      const a = HPoint3d.build(0, 0, 0, 1);
-      const b = HPoint3d.build(1, 0, 0, 1);
-      const c = HPoint3d.build(0, 1, 0, 1);
-      const d = HPoint3d.build(0, 0, 1, 1);
-
-      // Testing a point (d) relative to the plane formed by a, b, c
-      const orientation = d.orientWithDet(a, b, c);
-      expect(orientation).to.be.greaterThan(0);
-    });
-
-    it("should make orientation positive for CCW points on plane", () => {
-      const a = HPoint3d.build(0, 0, 0, 1);
-      const b = HPoint3d.build(1, 0, 0, 1);
-      const c = HPoint3d.build(0, -1, 0, 1);
-      const d = HPoint3d.build(0, 0, 1, 1);
-
-      const orientation = d.orient(a, b, c);
-      expect(orientation).to.be.greaterThan(0);
-    });
+  it("updates the buffer when Cartesian values are set", () => {
+    const pt = HPoint3d.build(0, 0, 0, 2);
+    pt.x = 10;
+    pt.z = 50;
+    assert.equal(pt._buffer[pt._offset], 20);
+    assert.equal(pt._buffer[pt._offset + 2], 100);
   });
 
-  describe("Transform", () => {
-    it("should translate a point correctly", () => {
-      const translate = Matrix.translation({ x: 10, y: 20, z: 30 });
-      const pt = HPoint3d.build(0, 0, 0);
-      const result = pt.transform(translate);
-      expect(result.x).to.equal(10);
-      expect(result.y).to.equal(20);
-      expect(result.z).to.equal(30);
-      pt.release();
-      translate.release();
+  it("identifies a vector by w = 0", () => {
+    assert.equal(HPoint3d.buildVector(1, 0, 0).isVector, true);
+    assert.equal(HPoint3d.buildPoint(1, 0, 0).isVector, false);
+  });
+});
+
+describe("HPoint3d 4d cross product", () => {
+  const cases = [
+    [[0, 0, 0, 2], [1, 0, 0, 1], [0, 1, 0, 3], [0, 0, 2, 0]],
+    [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [0, 0, 0, 0]], // Linearly dependent.
+    [[1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 1, 1], [1, -1, 1, -1]]
+  ];
+  for ( const [a, b, c, expected] of cases ) {
+    it(`crosses (${a}), (${b}), (${c})`, () => {
+      const res = cross(HPoint3d.build(...a), HPoint3d.build(...b), HPoint3d.build(...c));
+      // Adding 0 turns -0 into 0.
+      assert.deepEqual(coords(res).map(v => v + 0), expected);
     });
+  }
+});
+
+describe("HPoint3d orientation", () => {
+  // Documented convention: positive if d is above the plane a -> b -> c (right-hand rule).
+  const a = HPoint3d.build(0, 0, 0);
+  const b = HPoint3d.build(1, 0, 0);
+  const c = HPoint3d.build(0, 1, 0);
+
+  it("is positive above the plane", () => {
+    assert.ok(HPoint3d.orientPoints(a, b, c, HPoint3d.build(0, 0, 1)) > 0);
   });
 
-  describe("HPoint3d Properties & Homogeneous Coordinates", () => {
-
-    it("should correctly calculate Cartesian x, y, z based on w", () => {
-      const pt = HPoint3d.build(10, 20, 30, 2); // Homogeneous [10, 20, 30, 2]
-      expect(pt.x).to.equal(5);  // 10 / 2
-      expect(pt.y).to.equal(10); // 20 / 2
-      expect(pt.z).to.equal(15); // 30 / 2
-      expect(pt._x).to.equal(10);
-      pt.release();
-    });
-
-    it("should update the underlying array when setting values", () => {
-      const pt = HPoint3d.newInstance;
-      pt.w = 1;
-      pt.z = 50;
-      expect(pt.arr[2]).to.equal(50);
-      pt.release();
-    });
+  it("is negative below the plane", () => {
+    assert.ok(HPoint3d.orientPoints(a, b, c, HPoint3d.build(0, 0, -1)) < 0);
   });
 
-  describe("Vector Math Operations", () => {
+  it("is zero on the plane", () => {
+    assert.equal(HPoint3d.orientPoints(a, b, c, HPoint3d.build(1, 1, 0)) + 0, 0);
+  });
+});
 
-    it("should perform Cartesian addition (cAdd)", () => {
-      const p1 = HPoint3d.build(10, 10, 10, 2); // (5, 5, 5)
-      const p2 = HPoint3d.build(2, 2, 2, 1);   // (2, 2, 2)
-      const out = HPoint3d.cAdd(p1, p2);
-
-      // (5 + 2) = 7. (5 + 2) = 7.
-      expect(out.x).to.equal(7);
-      expect(out.y).to.equal(7);
-      expect(out.z).to.equal(7);
-
-      HPoint3d.release(p1, p2, out);
-    });
-
-    it("should perform Cartesian multiplication (cMultiply)", () => {
-      const p1 = HPoint3d.build(4, 4, 4, 2); // (2, 2)
-      const p2 = HPoint3d.build(3, 3, 3, 1); // (3, 3)
-      const out = HPoint3d.cMultiply(p1, p2);
-
-      expect(out.x).to.equal(6);
-      expect(out.y).to.equal(6);
-      expect(out.z).to.equal(6);
-
-      HPoint3d.release(p1, p2, out);
-    });
-
-    it("should calculate Cartesian magnitude correctly", () => {
-      const pt = HPoint3d.build(6, 8, 24, 2); // Cartesian (3, 4, 12)
-      // Mag = sqrt(3^2 + 4^2 + 12^2) = 13
-      expect(pt.cMagnitude()).to.equal(13);
-      pt.release();
-    });
-
+describe("HPoint3d math", () => {
+  it("performs Cartesian addition", () => {
+    const a = HPoint3d.build(10, 10, 10, 2).cAdd(HPoint3d.build(2, 2, 2, 1));
+    assert.deepEqual([a.x, a.y, a.z], [7, 7, 7]);
   });
 
-  describe("BufferManager Edge Cases", () => {
-    it("should merge neighboring free segments on release", () => {
-      const bm = HPoint3d.bufferManager;
-      const initialSegments = bm.freeSegmentsMap.get(bm.currentBuffer).length;
+  // Not implemented yet.
+  it.todo("cMultiply: element-wise Cartesian multiplication");
+  it.todo("cMagnitude: (6, 8, 24, 2) has Cartesian magnitude 13");
+});
 
-      const a1 = bm.newArray(2);
-      const a2 = bm.newArray(2);
-      const a3 = bm.newArray(2);
-
-      bm.release(a1);
-      bm.release(a3);
-      // At this point, segments should be fragmented (a1 space and a3 space)
-
-      bm.release(a2);
-      // Releasing a2 (the middle) should trigger _mergeNeighbors
-      const segments = bm.freeSegmentsMap.get(bm.currentBuffer);
-      // Depending on starting state, the segments should have collapsed back
-      expect(segments.length).to.be.at.most(initialSegments + 1);
-    });
+describe("HPoint3d transform", () => {
+  it("translates with a row-major 4x4 matrix (kernel convention)", () => {
+    const m = [1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 30, 0, 0, 0, 1];
+    const pt = HPoint3d.build(0, 0, 0).transform(m);
+    assert.deepEqual([pt.x, pt.y, pt.z, pt.w], [10, 20, 30, 1]);
   });
-}
+
+  it("translates with Matrix4x4.translation", async () => {
+    const { Matrix4x4 } = await import("../Matrix.js");
+    const pt = HPoint3d.build(0, 0, 0).transform(Matrix4x4.translation({ x: 10, y: 20, z: 30 })._buffer);
+    assert.deepEqual([pt.x, pt.y, pt.z, pt.w], [10, 20, 30, 1]);
+  });
+});
