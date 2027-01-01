@@ -82,8 +82,8 @@ describe("HPoint2d math", () => {
 });
 
 describe("HPoint2d transform", () => {
-  it("translates with a row-major 3x3 matrix (kernel convention)", () => {
-    const m = [1, 0, 10, 0, 1, 20, 0, 0, 1];
+  it("translates with a row-major, row-vector 3x3 matrix", () => {
+    const m = [1, 0, 0, 0, 1, 0, 10, 20, 1];
     const pt = HPoint2d.build(0, 0).transform(m);
     assert.deepEqual([pt.x, pt.y, pt.w], [10, 20, 1]);
   });

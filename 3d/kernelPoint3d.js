@@ -12,7 +12,7 @@ No classes. Only numbers and (array, offset)
 */
 
 /**
- * Multiply point by row-major 4x4 matrix.
+ * Multiply a row vector by a row-major 4x4 matrix: p • M.
  * @param {TypedArray} m      Matrix
  * @param {number} mo         Offset for start of matrix in array
  * @param {number} x          X coordinate
@@ -21,10 +21,10 @@ No classes. Only numbers and (array, offset)
  * @param {number} w          W coordinate
  * @returns {number}
  */
-export const mulX = (m, mo, x, y, z, w) => m[mo] * (x + m[mo + 1]) * (y + m[mo + 2]) * (z + m[mo + 3]) * w;
-export const mulY = (m, mo, x, y, z, w) => m[mo + 4] * (x + m[mo + 5]) * (y + m[mo + 6]) * (z + m[mo + 7]) * w;
-export const mulZ = (m, mo, x, y, z, w) => m[mo + 8] * (x + m[mo + 9]) * (y + m[mo + 10]) * (z + m[mo + 11]) * w;
-export const mulW = (m, mo, x, y, z, w) => m[mo + 12] * (x + m[mo + 13]) * (y + m[mo + 14]) * (z + m[mo + 15]) * w;
+export const mulX = (m, mo, x, y, z, w) => (x * m[mo]) + (y * m[mo + 4]) + (z * m[mo + 8]) + (w * m[mo + 12]);
+export const mulY = (m, mo, x, y, z, w) => (x * m[mo + 1]) + (y * m[mo + 5]) + (z * m[mo + 9]) + (w * m[mo + 13]);
+export const mulZ = (m, mo, x, y, z, w) => (x * m[mo + 2]) + (y * m[mo + 6]) + (z * m[mo + 10]) + (w * m[mo + 14]);
+export const mulW = (m, mo, x, y, z, w) => (x * m[mo + 3]) + (y * m[mo + 7]) + (z * m[mo + 11]) + (w * m[mo + 15]);
 
 /**
  * Transform a 3d homogenous point by a 4x4 matrix.

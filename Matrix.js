@@ -1,10 +1,16 @@
 /* globals
-HGEOM,
 */
 "use strict";
 
+import { EPSILON } from "./const.js";
+
+const range = n => Array.from({ length: n }, (_, i) => i);
+const snapZero = v => (Math.abs(v) < 1e-08 ? 0 : v);
+
 /**
- * Matrix with a typed array _buffer.
+ * Row-major matrix stored in an Array or TypedArray, starting at _offset.
+ * Points are row vectors: p' = p • M. Translation is in the last row, and
+ * A • B applies A first, then B.
  */
 export class MatrixAbstract {
 
@@ -26,10 +32,20 @@ export class MatrixAbstract {
 
   get DIMS() { return this.#nrow * this.#ncol; }
 
-  constructor(nrow = 0, ncol = 0, buff = new Array(nrow * ncol), off = 0) {
-    this._offset = off || 0;
+  constructor(nrow = 0, ncol = nrow, buff = new Array(nrow * ncol).fill(0), off = 0) {
+    this.#nrow = nrow;
+    this.#ncol = ncol;
+    this._offset = off;
     this._buffer = buff;
   }
+
+  /**
+   * Create a zero matrix.
+   * @param {number} nrow
+   * @param {number} [ncol]
+   * @returns {MatrixAbstract}
+   */
+  static create(nrow, ncol = nrow) { return new this(nrow, ncol); }
 
   // ----- NOTE: Buffer views ----- //
 
@@ -94,8 +110,7 @@ export class MatrixAbstract {
    */
   clone(out) {
     out ||= new this.constructor(this.nrow, this.ncol);
-    out._buffer.set(this._buffer.subarray(this._offset, this._offset + this.DIMS), out._offset);
-    return out;
+    return out.copyFrom(this);
   }
 
   /**
@@ -107,7 +122,7 @@ export class MatrixAbstract {
    */
   copyFrom(other) {
     const n = Math.min(this.DIMS, other.DIMS);
-    this._buffer.set(other._buffer.subarray(other._offset, other._offset + n), this._offset);
+    for ( let i = 0; i < n; i += 1 ) this._buffer[this._offset + i] = other._buffer[other._offset + i];
     return this;
   }
 
@@ -121,9 +136,9 @@ export class MatrixAbstract {
    */
   static createN(n, nrow, ncol, bufferClass=Array) {
     const ndims = nrow * ncol;
-    const buffer = new bufferClass(n * ndims);
+    const buffer = new bufferClass(n * ndims).fill(0);
     const out = Array(n);
-    for ( let i = 0; i < n; i += 1 ) out[i] = new this(buffer, i * ndims);
+    for ( let i = 0; i < n; i += 1 ) out[i] = new this(nrow, ncol, buffer, i * ndims);
     return out;
   }
 
@@ -137,7 +152,7 @@ export class MatrixAbstract {
    * @returns {Matrix|Array|Float64Array|Float32Array}
    */
   static createNArray(n, nrow, ncol, bufferClass = Array, createClass = true) {
-    const buffer = new bufferClass(n * nrow * ncol);
+    const buffer = new bufferClass(n * nrow * ncol).fill(0);
     if ( createClass ) return new this(nrow, ncol, buffer);
     return buffer;
   }
@@ -161,7 +176,7 @@ export class MatrixAbstract {
    * @returns {this}
    */
   set(r, c, value) {
-    this._buffer[this.offset + (r + this.ncol) + c] = value;
+    this._buffer[this._offset + (r * this.ncol) + c] = value;
     return this;
   }
 
@@ -176,19 +191,11 @@ export class MatrixAbstract {
    * @returns {Matrix} New matrix
    */
   subset({ rowStart = 0, rowEnd = this.nrow - 1, colStart = 0, colEnd = this.ncol - 1, out } = {}) {
-    rowEnd += 1;
-    colEnd += 1;
-    out ||= new this(rowEnd - rowStart, colEnd - colStart);
-
-    // Rows are easy.
-    const o = this._offset;
-    const rowArr = this._buffer.subarray(o + (rowStart * this.nrow), o + (rowEnd * this.nrow));
-    let i = 0;
-    for ( let r = 0, rMax = rowEnd - rowStart; r < rMax; r += 1 ) {
-      const cIdx = r * this.ncol;
-      const newRow = rowArr.subarray(this._offset + cIdx + colStart, o + cIdx + colEnd);
-      out.arr.set(newRow, o + i);
-      i += newRow.length;
+    const nrow = (rowEnd - rowStart) + 1;
+    const ncol = (colEnd - colStart) + 1;
+    out ||= new MatrixAbstract(nrow, ncol);
+    for ( let r = 0; r < nrow; r += 1 ) {
+      for ( let c = 0; c < ncol; c += 1 ) out.set(r, c, this.get(rowStart + r, colStart + c));
     }
     return out;
   }
@@ -200,24 +207,11 @@ export class MatrixAbstract {
    * @returns {Matrix} New matrix
    */
   dropRow(row = 0, out) { /* eslint-disable-line default-param-last */
-    const { nrow, ncol } = this;
-    out ||= new this(nrow - 1, ncol);
-    const a = this._buffer;
-    const b = out._buffer;
-
-    // Set everything before the row to omit.
-    if ( row > 0 ) {
-      const idx = this._bufferIdx(row, 0); // Slice does not include the last index, so add 1 to include row - 1, col - 1.
-      b.set(a.slice(0, idx), 0);
+    out ||= new MatrixAbstract(this.nrow - 1, this.ncol);
+    for ( let r = 0; r < out.nrow; r += 1 ) {
+      const src = r < row ? r : r + 1;
+      for ( let c = 0; c < out.ncol; c += 1 ) out.set(r, c, this.get(src, c));
     }
-
-    // Set everything after the row to omit.
-    if ( row < (nrow - 1) ) {
-      const idx = this._bufferIdx(row + 1, 0);
-      const newIdx = out._bufferIdx(row, 0);
-      b.set(a.slice(idx), newIdx);
-    }
-
     return out;
   }
 
@@ -228,22 +222,9 @@ export class MatrixAbstract {
    * @returns {Matrix} New matrix
    */
   dropColumn(col = 0, out) { /* eslint-disable-line default-param-last */
-    const { nrow, ncol } = this;
-    out ||= new this(nrow, ncol - 1);
-
-    // For speed, set as much data linearly as possible; don't use setColumn method repeatedly.
-    // Process each row in turn.
-    const a = this._buffer;
-    const b = out._buffer;
-    for ( let r = 0; r < nrow; r += 1 ) {
-      const aColIdx = this._bufferIdx(r, col);
-      const bColIdx = out._bufferIdx(r, col);
-
-      // Set everything for this row before the dropped column.
-      if ( col > 0 ) b.set(a.slice(aColIdx - col, aColIdx), bColIdx - col);
-
-      // Set everything for this row after the dropped column.
-      if ( col < ncol ) b.set(a.slice(aColIdx + 1, aColIdx + ncol - col), bColIdx);
+    out ||= new MatrixAbstract(this.nrow, this.ncol - 1);
+    for ( let r = 0; r < out.nrow; r += 1 ) {
+      for ( let c = 0; c < out.ncol; c += 1 ) out.set(r, c, this.get(r, c < col ? c : c + 1));
     }
     return out;
   }
@@ -256,22 +237,10 @@ export class MatrixAbstract {
    * @returns {Matrix} New matrix
    */
   addRow(row, data = [], out) { /* eslint-disable-line default-param-last */
-    const { nrow, ncol } = this;
-    out ||= new this(nrow + 1, ncol);
-    const a = this._buffer;
-    const b = out._buffer;
-    const aRowIdx = this._bufferIdx(row, 0);
-
-    // Set everything before the row to add.
-    if ( row > 0 ) b.set(a.slice(0, aRowIdx), 0);
-
-    // Add the row data.
-    b.set(data, aRowIdx);
-
-    // Set everything after the row to add, bumping each row down one.
-    if ( row < nrow ) {
-      const newIdx = out._bufferIdx(row + 1, 0);
-      b.set(a.slice(aRowIdx), newIdx);
+    out ||= new MatrixAbstract(this.nrow + 1, this.ncol);
+    for ( let r = 0; r < out.nrow; r += 1 ) {
+      const src = r < row ? r : r - 1;
+      for ( let c = 0; c < out.ncol; c += 1 ) out.set(r, c, r === row ? data[c] : this.get(src, c));
     }
     return out;
   }
@@ -284,26 +253,9 @@ export class MatrixAbstract {
    * @returns {Matrix} New matrix
    */
   addColumn(col, data = [], out) { /* eslint-disable-line default-param-last */
-    const { nrow, ncol } = this;
-    out ||= new this(nrow, ncol + 1);
-
-    // For speed, set as much data linearly as possible; don't use setColumn method repeatedly.
-    // Process each row in turn.
-    const a = this._buffer;
-    const b = out._buffer;
-    for ( let r = 0; r < nrow; r += 1 ) {
-      // Set everything for this row before the new column.
-      const aColIdx = this._bufferIdx(r, col);
-      const bColIdx = out._bufferIdx(r, col);
-
-      // Add in the new data.
-      if ( col > 0 ) b.set(a.slice(aColIdx - col, aColIdx), bColIdx - col, bColIdx);
-
-      // Add the column data for this row.
-      b[bColIdx] = data[r];
-
-      // Set everything for this row after the new column.
-      if ( col < ncol ) b.set(a.slice(aColIdx, aColIdx - col + ncol), bColIdx + 1);
+    out ||= new MatrixAbstract(this.nrow, this.ncol + 1);
+    for ( let r = 0; r < out.nrow; r += 1 ) {
+      for ( let c = 0; c < out.ncol; c += 1 ) out.set(r, c, c === col ? data[r] : this.get(r, c < col ? c : c - 1));
     }
     return out;
   }
@@ -311,21 +263,10 @@ export class MatrixAbstract {
   // ----- NOTE: Iterators ----- //
 
   /**
-   * Iterator: x then y then z.
+   * Iterate every element in row-major order.
    */
-  [Symbol.iterator]() {
-    const data = this;
-    let index = 0;
-    const n = this.DIMS;
-    return {
-      next() {
-        if ( index < n ) return {
-          value: data._buffer[this.offset + index],
-          done: false,
-        };
-        else return { done: true };
-      }
-    };
+  *[Symbol.iterator]() {
+    for ( let i = 0, n = this.DIMS; i < n; i += 1 ) yield this._buffer[this._offset + i];
   }
 
   /**
@@ -366,9 +307,8 @@ export class MatrixAbstract {
    *   - @param {Matrix} this
    */
   _forEach(callback) {
-    const ln = this.arr.length;
     const o = this._offset;
-    for ( let i = 0; i < ln; i += 1 ) callback(this._buffer[o + i], i, this);
+    for ( let i = 0, n = this.DIMS; i < n; i += 1 ) callback(this._buffer[o + i], i, this);
   }
 
   /**
@@ -390,8 +330,9 @@ export class MatrixAbstract {
    *   - @param {Matrix} this
    */
   _setElements(callback) {
-    const setter = (elem, i, mat) => mat.arr[i] = callback(elem, i, mat);
+    const setter = (elem, i, mat) => mat._buffer[mat._offset + i] = callback(elem, i, mat);
     this._forEach(setter);
+    return this;
   }
 
   forEachDiagonal(callback) {
@@ -408,7 +349,7 @@ export class MatrixAbstract {
 
   setRow(row, values = []) {
     if ( this.ncol !== values.length ) throw Error(`Matrix#setRow|Need ${this.ncol} values.`);
-    this._buffer.set(values, this.offset + (row * this.ncol));
+    for ( let c = 0; c < this.ncol; c += 1 ) this.set(row, c, values[c]);
     return this; // For convenience.
   }
 
@@ -445,25 +386,15 @@ export class MatrixAbstract {
    * @param {number} cols
    */
   static fromRowMajorArray(arr, rows, cols, out) {
-    const ln = arr.length;
-    if ( rows * cols !== ln ) {
-      console.error("Rows or columns incorrectly specified.");
-      return undefined;
-    }
+    if ( rows * cols !== arr.length ) throw new Error("Matrix.fromRowMajorArray|Rows or columns incorrectly specified.");
     out ||= this.create(rows, cols);
-    out.arr.set(arr);
-    return out;
+    return out._setElements((elem, i) => arr[i]);
   }
 
   static fromColumnMajorArray(arr, rows, cols, out) {
-    const ln = arr.length;
-    if ( rows * cols !== ln ) {
-      console.error("Rows or columns incorrectly specified.");
-      return undefined;
-    }
+    if ( rows * cols !== arr.length ) throw new Error("Matrix.fromColumnMajorArray|Rows or columns incorrectly specified.");
     out ||= this.create(rows, cols);
-    out._setElements((elem, i) => arr[i]);
-    return out;
+    return out.setElements((elem, r, c) => arr[(c * rows) + r]);
   }
 
   /**
@@ -472,10 +403,8 @@ export class MatrixAbstract {
    * @returns {Array|TypedArray} arr or a new array.
    */
   toColumnMajorArray(arr) {
-    arr ||= new this.arr.constructor(this.arr.length);
-
-    // Taken from transpose method.
-    this.forEach((elem, r, c) => arr[this._idx(c, r)] = elem);
+    arr ||= new this._buffer.constructor(this.DIMS);
+    this.forEach((elem, r, c) => arr[(c * this.nrow) + r] = elem);
     return arr;
   }
 
@@ -495,21 +424,26 @@ export class MatrixAbstract {
    */
   identity() {
     this.zero();
-    this.setDiagonal(() => 1);
+    return this.setConstantDiagonal(1);
+  }
+
+  /**
+   * Set every element to 0.
+   * @returns {this}
+   */
+  zero() {
+    this._setElements(() => 0);
     return this;
   }
 
   /**
-   * Transform point to a 1 x DIMS matrix.
-   * Transformed in place.
+   * View a point as a 1 x 3 or 1 x 4 row vector that shares the point's buffer.
    * @param {HPointAbstract} p
    * @returns {MatrixAbstract}
    */
   static fromHPoint(p) {
-    Object.assign(this, p);
-    p.nrow = 1;
-    p.ncol = p.DIMS;
-    return p;
+    const n = p._z === undefined ? 3 : 4;
+    return new MatrixAbstract(1, n, p._buffer, p._offset);
   }
 
   /**
@@ -532,7 +466,10 @@ export class MatrixAbstract {
    */
   equals(other) {
     if ( !(this.nrow === other.nrow && this.ncol === other.ncol) ) return false;
-    return super.equals(other);
+    for ( let r = 0; r < this.nrow; r += 1 ) {
+      for ( let c = 0; c < this.ncol; c += 1 ) if ( this.get(r, c) !== other.get(r, c) ) return false;
+    }
+    return true;
   }
 
   /**
@@ -541,9 +478,14 @@ export class MatrixAbstract {
    * @param {number} epsilon
    * @returns {boolean}
    */
-  almostEquals(other, epsilon) {
+  almostEquals(other, epsilon = EPSILON) {
     if ( !(this.nrow === other.nrow && this.ncol === other.ncol) ) return false;
-    return super.almostEquals(other, epsilon);
+    for ( let r = 0; r < this.nrow; r += 1 ) {
+      for ( let c = 0; c < this.ncol; c += 1 ) {
+        if ( Math.abs(this.get(r, c) - other.get(r, c)) > epsilon ) return false;
+      }
+    }
+    return true;
   }
 
   // ----- NOTE: Basic math operations ----- //
@@ -554,8 +496,12 @@ export class MatrixAbstract {
    * @returns {Matrix}
    */
   transpose(out) {
-    out ||= this.constructor.empty(this.nrow, this.ncol);
-    this.forEach((elem, r, c) => out.set(c, r, elem));
+    out ||= new MatrixAbstract(this.ncol, this.nrow);
+    // Copy first, so that out may be this.
+    const values = [...this];
+    for ( let r = 0; r < this.nrow; r += 1 ) {
+      for ( let c = 0; c < this.ncol; c += 1 ) out.set(c, r, values[(r * this.ncol) + c]);
+    }
     return out;
   }
 
@@ -566,7 +512,7 @@ export class MatrixAbstract {
    */
   add(other) {
     if ( this.nrow !== other.nrow || this.ncol !== other.ncol ) throw new Error("Matrices cannot be added.");
-    return super.add(other);
+    return this._combine(other, (a, b) => a + b);
   }
 
   /**
@@ -576,7 +522,7 @@ export class MatrixAbstract {
    */
   subtract(other) {
     if ( this.nrow !== other.nrow || this.ncol !== other.ncol ) throw new Error("Matrices cannot be subtracted.");
-    return super.subtract(other);
+    return this._combine(other, (a, b) => a - b);
   }
 
   // ----- NOTE: Element multiplication ----- //
@@ -588,14 +534,18 @@ export class MatrixAbstract {
    */
   elemMultiply(other) {
     if ( this.nrow !== other.nrow || this.ncol !== other.ncol ) throw new Error("Matrices cannot be multiplied by element.");
-    return super.multiply(other);
+    return this._combine(other, (a, b) => a * b);
+  }
+
+  _combine(other, fn) {
+    return this._setElements((a, i) => fn(a, other._buffer[other._offset + i]));
   }
 
   /**
    * Invert each element of this matrix. You probably want `invert`.
    * @returns {this}
    */
-  elemInvert(other) { return super.invert(other); }
+  elemInvert() { return this._setElements(a => 1 / a); }
 
   // ----- NOTE: Multiplication ----- //
 
@@ -604,31 +554,29 @@ export class MatrixAbstract {
    * @param {Matrix} other
    * @returns {Matrix}
    */
-  multiply(other) {
+  multiply(other, out = this) {
     const rowsA = this.nrow;
     const colsA = this.ncol;
-    const rowsB = other.nrow;
     const colsB = other.ncol;
+    if ( colsA !== other.nrow ) throw new Error("Matrices cannot be multiplied.");
+    if ( out.nrow !== rowsA || out.ncol !== colsB ) throw new Error(`Matrix#multiply|out must be ${rowsA} x ${colsB}.`);
 
-    if ( colsA !== rowsB ) throw new Error("Matrices cannot be multiplied.");
-
-    // Create a flat buffer to hold results.
-    const buffer = new this._buffer.constructor(rowsA * colsB);
-    for ( let x = 0; x < rowsA; x += 1 ) {
-      for ( let y = 0; y < colsB; y += 1 ) {
+    // Compute into a temporary array, so that out may be this or other.
+    const values = new Array(rowsA * colsB);
+    for ( let r = 0; r < rowsA; r += 1 ) {
+      for ( let c = 0; c < colsB; c += 1 ) {
         let sum = 0;
-        for ( let z = 0; z < colsA; z += 1 ) sum += this.get(x, z) * other.get(z, y);
-        buffer[this._bufferIdx(x, y)] = sum;
+        for ( let k = 0; k < colsA; k += 1 ) sum += this.get(r, k) * other.get(k, c);
+        values[(r * colsB) + c] = sum;
       }
     }
-    this._buffer.set(buffer, this._offset);
-    return this;
+    return out._setElements((elem, i) => values[i]);
   }
 
-  multiplyPoint(point, out) {
-    using matPt = this.fromHPoint(point);
-    this.multiply(matPt, matPt);
-    return this.toHPoint(matPt, out);
+  multiplyPoint(point, out = point) {
+    const pt = MatrixAbstract.fromHPoint(point);
+    pt.multiply(this, MatrixAbstract.fromHPoint(out));
+    return out;
   }
 
   /**
@@ -641,8 +589,7 @@ export class MatrixAbstract {
    * @returns {Matrix}
    */
   multiply2x2(other) {
-    // For speed, assume _idx is (col * this.nrow) + row
-    // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
+    // Row-major: aRC is at (R * ncol) + C.
     const oA = this._offset;
     const a00 = this._buffer[oA + 0];
     const a01 = this._buffer[oA + 1];
@@ -695,28 +642,27 @@ export class MatrixAbstract {
    */
   invert(out) {
     out ||= this.constructor.empty(this.nrow, this.ncol);
-    if ( this === out ) console.error("Must supply a distinct matrix to store the inversion.");
-
-    if ( this.nrow < 2 || this.nrow !== this.ncol ) {
+        if ( this.nrow < 2 || this.nrow !== this.ncol ) {
       console.error("Cannot use invert on a non-square matrix.");
       return undefined;
     }
 
     const n = this.nrow;
-    const x = Array.fromRange(n);
-    const y = Array.fromRange(n);
+    const x = range(n);
+    const y = range(n);
     const k = {};
     let det = this.constructor.optimizedNDet(n, this, x, y, k);
     if ( !det ) throw new Error("Matrix is not invertible");
 
     det = 1 / det;
 
-    // Fix for 2 x 2 matrices
+    // Compute into a temporary array, so that out may be this.
+    const values = new Array(n * n);
     if ( n === 2 ) {
-      out.arr[0] = det * this.arr[3]; // Row 0, col 0 = row 1, col 1
-      out.arr[1] = det * -this.arr[1]; // Row 0, col 1 = row 0, col 1
-      out.arr[2] = det * -this.arr[2]; // Row 1, col 0 = row 1, col 0
-      out.arr[3] = det * this.arr[0]; // Row 1, col 1 = row 0, col 0
+      values[0] = det * this.get(1, 1);
+      values[1] = det * -this.get(0, 1);
+      values[2] = det * -this.get(1, 0);
+      values[3] = det * this.get(0, 0);
     } else {
       for ( let iy = 0; iy < n; iy += 1 ) {
         for ( let ix = 0; ix < n; ix += 1 ) {
@@ -724,11 +670,11 @@ export class MatrixAbstract {
           const xf = x.filter(e => e !== ix);
           const yf = y.filter(e => e !== iy);
           const der = this.constructor.optimizedNDet(n - 1, this, yf, xf, k);
-          out.set(iy, ix, det * plus * der);
+          values[(iy * n) + ix] = det * plus * der;
         }
       }
     }
-
+    out._setElements((elem, i) => values[i]);
     return out;
   }
 
@@ -741,8 +687,8 @@ export class MatrixAbstract {
       return undefined;
     }
     const n = this.nrow;
-    const x = Array.fromRange(n);
-    const y = Array.fromRange(n);
+    const x = range(n);
+    const y = range(n);
     const k = {};
     return this.constructor.optimizedNDet(n, this, x, y, k);
   }
@@ -757,7 +703,7 @@ export class MatrixAbstract {
    * @returns {number}
    */
   static optimizedNDet(n, m, x, y, k) {
-    const mk = x.join("") + y.join("");
+    const mk = `${x.join()}|${y.join()}`;
     if ( !k[mk] ) {
       if ( n > 2 ) {
         let d = 0;
@@ -811,11 +757,14 @@ export class MatrixAbstract {
  */
 export class Matrix3x3 extends MatrixAbstract {
 
-  get nrow() { return 3; }
+  constructor(_nrow, _ncol, buff = new Array(9).fill(0), off = 0) {
+    super(3, 3, buff, off);
+  }
 
-  get ncol() { return 3; }
-
-  get DIMS() { return 9; }
+  static create(nrow = 3, ncol = nrow) {
+    if ( nrow !== 3 || ncol !== 3 ) throw new Error("Matrix3x3 must be 3 x 3.");
+    return new this();
+  }
 
   /**
    * Multiply a homogenous {x,y,w} point by this matrix.
@@ -824,17 +773,16 @@ export class Matrix3x3 extends MatrixAbstract {
    * @param {HPoint2d} point
    * @returns {HPoint2d}
    */
-  multiplyPoint(point) {
+  multiplyPoint(point, out = point) {
     // Cache current values to prevent overwrite during calculation.
     const { _x, _y, _w } = point;
 
     const o = this._offset;
     const m = this._buffer;
-    point._buffer[point._offset] = (m[o + 0] * _x) + (m[o + 1] * _y) + (m[o + 2] * _w);
-    point._buffer[point._offset + 1] = (m[o + 3] * _x) + (m[o + 4] * _y) + (m[o + 5] * _w);
-    point._buffer[point._offset + 2] = (m[o + 6] * _x) + (m[o + 7] * _y) + (m[o + 8] * _w);
-
-    return point;
+    out._buffer[out._offset] = (m[o] * _x) + (m[o + 3] * _y) + (m[o + 6] * _w);
+    out._buffer[out._offset + 1] = (m[o + 1] * _x) + (m[o + 4] * _y) + (m[o + 7] * _w);
+    out._buffer[out._offset + 2] = (m[o + 2] * _x) + (m[o + 5] * _y) + (m[o + 8] * _w);
+    return out;
   }
 
   /**
@@ -843,8 +791,7 @@ export class Matrix3x3 extends MatrixAbstract {
    * @returns {Matrix} The same 1x3 matrix, modified in place.
    */
   multiply1x3(other) {
-    // For speed, assume _idx is (col * this.nrow) + row
-    // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
+    // Row-major: aRC is at (R * ncol) + C.
     const oA = this._offset;
     const a00 = this._buffer[oA + 0];
     const a01 = this._buffer[oA + 1];
@@ -879,9 +826,11 @@ export class Matrix3x3 extends MatrixAbstract {
    * @param {Matrix3x3} other
    * @returns {Matrix3x3}
    */
-  multiply(other) {
-    // For speed, assume _idx is (col * this.nrow) + row
-    // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
+  multiply(other, out = this) {
+    // The fast path below handles only an in-place 3x3 multiply.
+    if ( out !== this || other.nrow !== 3 || other.ncol !== 3 ) return super.multiply(other, out);
+
+    // Row-major: aRC is at (R * ncol) + C.
     const oA = this._offset;
     const a00 = this._buffer[oA + 0];
     const a01 = this._buffer[oA + 1];
@@ -895,8 +844,7 @@ export class Matrix3x3 extends MatrixAbstract {
     const a21 = this._buffer[oA + 7];
     const a22 = this._buffer[oA + 8];
 
-    // For speed, assume _idx is (col * this.nrow) + row
-    // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
+    // Row-major: aRC is at (R * ncol) + C.
     const oB = other._offset;
     const b00 = other._buffer[oB + 0];
     const b01 = other._buffer[oB + 1];
@@ -1018,8 +966,8 @@ export class Matrix3x3 extends MatrixAbstract {
     [0, 0, 1, 0],
     [x, y, z, 1]
     */
-    out.set(2, 0, values.x);
-    out.set(2, 1, values.y);
+    out.set(2, 0, values.x || 0);
+    out.set(2, 1, values.y || 0);
     return out;
   }
 
@@ -1042,8 +990,8 @@ export class Matrix3x3 extends MatrixAbstract {
     [0, 0, z, 0],
     [0, 0, 0, 1]
     */
-    out.set(0, 0, dims.x || 1);
-    out.set(1, 1, dims.y || 1);
+    out.set(0, 0, dims.x ?? 1);
+    out.set(1, 1, dims.y ?? 1);
     return out;
   }
 
@@ -1060,7 +1008,7 @@ export class Matrix3x3 extends MatrixAbstract {
     out ||= this.empty();
     out.identity();
 
-    using txMat = this.empty();
+    const txMat = this.empty();
     if ( dims ) {
       this.scale(dims, txMat);
       out.multiply(txMat);
@@ -1070,7 +1018,7 @@ export class Matrix3x3 extends MatrixAbstract {
       out.multiply(txMat);
     }
     if ( center ) {
-      this.translate(center, txMat);
+      this.translation(center, txMat);
       out.multiply(txMat);
     }
     return out;
@@ -1084,11 +1032,14 @@ export class Matrix3x3 extends MatrixAbstract {
  */
 export class Matrix4x4 extends MatrixAbstract {
 
-  get nrow() { return 4; }
+  constructor(_nrow, _ncol, buff = new Array(16).fill(0), off = 0) {
+    super(4, 4, buff, off);
+  }
 
-  get ncol() { return 4; }
-
-  get DIMS() { return 16; }
+  static create(nrow = 4, ncol = nrow) {
+    if ( nrow !== 4 || ncol !== 4 ) throw new Error("Matrix4x4 must be 4 x 4.");
+    return new this();
+  }
 
   /**
    * Multiply a homogenous {x,y,z,w} point by this matrix.
@@ -1097,18 +1048,17 @@ export class Matrix4x4 extends MatrixAbstract {
    * @param {HPoint3d} point
    * @returns {HPoint3d}
    */
-  multiplyPoint(point) {
+  multiplyPoint(point, out = point) {
     // Cache current values to prevent overwrite during calculation.
     const { _x, _y, _z, _w } = point;
 
     const o = this._offset;
     const m = this._buffer;
-    point._buffer[point._offset] = (m[o + 0] * _x) + (m[o + 1] * _y) + (m[o + 2] * _z) + (m[o + 3] * _w);
-    point._buffer[point._offset + 1] = (m[o + 4] * _x) + (m[o + 5] * _y) + (m[o + 6] * _z) + (m[o + 7] * _w);
-    point._buffer[point._offset + 2] = (m[o + 8] * _x) + (m[o + 9] * _y) + (m[o + 10] * _z) + (m[o + 11] * _w);
-    point._buffer[point._offset + 3] = (m[o + 12] * _x) + (m[o + 13] * _y) + (m[o + 14] * _z) + (m[o + 15] * _w);
-
-    return point;
+    out._buffer[out._offset] = (m[o] * _x) + (m[o + 4] * _y) + (m[o + 8] * _z) + (m[o + 12] * _w);
+    out._buffer[out._offset + 1] = (m[o + 1] * _x) + (m[o + 5] * _y) + (m[o + 9] * _z) + (m[o + 13] * _w);
+    out._buffer[out._offset + 2] = (m[o + 2] * _x) + (m[o + 6] * _y) + (m[o + 10] * _z) + (m[o + 14] * _w);
+    out._buffer[out._offset + 3] = (m[o + 3] * _x) + (m[o + 7] * _y) + (m[o + 11] * _z) + (m[o + 15] * _w);
+    return out;
   }
 
 
@@ -1120,8 +1070,7 @@ export class Matrix4x4 extends MatrixAbstract {
    */
   multiply1x4(other) {
 
-    // For speed, assume _idx is (col * this.nrow) + row
-    // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
+    // Row-major: aRC is at (R * ncol) + C.
     const oA = this._offset;
     const a00 = this._buffer[oA + 0];
     const a01 = this._buffer[oA + 1];
@@ -1149,10 +1098,10 @@ export class Matrix4x4 extends MatrixAbstract {
     const b02 = other._buffer[oB + 2];
     const b03 = other._buffer[oB + 3];
 
-    other._buffer[0] = (a00 * b00) + (a10 * b01) + (a20 * b02) + (a30 * b03);
-    other._buffer[1] = (a01 * b00) + (a11 * b01) + (a21 * b02) + (a31 * b03);
-    other._buffer[2] = (a02 * b00) + (a12 * b01) + (a22 * b02) + (a32 * b03);
-    other._buffer[3] = (a03 * b00) + (a13 * b01) + (a23 * b02) + (a33 * b03);
+    other._buffer[oB + 0] = (a00 * b00) + (a10 * b01) + (a20 * b02) + (a30 * b03);
+    other._buffer[oB + 1] = (a01 * b00) + (a11 * b01) + (a21 * b02) + (a31 * b03);
+    other._buffer[oB + 2] = (a02 * b00) + (a12 * b01) + (a22 * b02) + (a32 * b03);
+    other._buffer[oB + 3] = (a03 * b00) + (a13 * b01) + (a23 * b02) + (a33 * b03);
 
     return other;
   }
@@ -1167,8 +1116,7 @@ export class Matrix4x4 extends MatrixAbstract {
    * @returns {Matrix4x4}
    */
   multiply4x4(other) {
-    // For speed, assume _idx is (col * this.nrow) + row
-    // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
+    // Row-major: aRC is at (R * ncol) + C.
     const oA = this._offset;
     const a00 = this._buffer[oA + 0];
     const a01 = this._buffer[oA + 1];
@@ -1190,8 +1138,7 @@ export class Matrix4x4 extends MatrixAbstract {
     const a32 = this._buffer[oA + 14];
     const a33 = this._buffer[oA + 15];
 
-    // For speed, assume _idx is (col * this.nrow) + row
-    // Array organized col0, row0, row1, row2, ... col1, row0, row1, ...
+    // Row-major: aRC is at (R * ncol) + C.
     const oB = other._offset;
     const b00 = other._buffer[oB + 0];
     const b01 = other._buffer[oB + 1];
@@ -1214,28 +1161,28 @@ export class Matrix4x4 extends MatrixAbstract {
     const b33 = other._buffer[oB + 15];
 
     // Row 0
-    this._buffer[0] = (a00 * b00) + (a01 * b10) + (a02 * b20) + (a03 * b30);
-    this._buffer[1] = (a00 * b01) + (a01 * b11) + (a02 * b21) + (a03 * b31);
-    this._buffer[2] = (a00 * b02) + (a01 * b12) + (a02 * b22) + (a03 * b32);
-    this._buffer[3] = (a00 * b03) + (a01 * b13) + (a02 * b23) + (a03 * b33);
+    this._buffer[oA + 0] = (a00 * b00) + (a01 * b10) + (a02 * b20) + (a03 * b30);
+    this._buffer[oA + 1] = (a00 * b01) + (a01 * b11) + (a02 * b21) + (a03 * b31);
+    this._buffer[oA + 2] = (a00 * b02) + (a01 * b12) + (a02 * b22) + (a03 * b32);
+    this._buffer[oA + 3] = (a00 * b03) + (a01 * b13) + (a02 * b23) + (a03 * b33);
 
     // Row 1
-    this._buffer[4] = (a10 * b00) + (a11 * b10) + (a12 * b20) + (a13 * b30);
-    this._buffer[5] = (a10 * b01) + (a11 * b11) + (a12 * b21) + (a13 * b31);
-    this._buffer[6] = (a10 * b02) + (a11 * b12) + (a12 * b22) + (a13 * b32);
-    this._buffer[7] = (a10 * b03) + (a11 * b13) + (a12 * b23) + (a13 * b33);
+    this._buffer[oA + 4] = (a10 * b00) + (a11 * b10) + (a12 * b20) + (a13 * b30);
+    this._buffer[oA + 5] = (a10 * b01) + (a11 * b11) + (a12 * b21) + (a13 * b31);
+    this._buffer[oA + 6] = (a10 * b02) + (a11 * b12) + (a12 * b22) + (a13 * b32);
+    this._buffer[oA + 7] = (a10 * b03) + (a11 * b13) + (a12 * b23) + (a13 * b33);
 
     // Row 2
-    this._buffer[8] = (a20 * b00) + (a21 * b10) + (a22 * b20) + (a23 * b30);
-    this._buffer[9] = (a20 * b01) + (a21 * b11) + (a22 * b21) + (a23 * b31);
-    this._buffer[10] = (a20 * b02) + (a21 * b12) + (a22 * b22) + (a23 * b32);
-    this._buffer[11] = (a20 * b03) + (a21 * b13) + (a22 * b23) + (a23 * b33);
+    this._buffer[oA + 8] = (a20 * b00) + (a21 * b10) + (a22 * b20) + (a23 * b30);
+    this._buffer[oA + 9] = (a20 * b01) + (a21 * b11) + (a22 * b21) + (a23 * b31);
+    this._buffer[oA + 10] = (a20 * b02) + (a21 * b12) + (a22 * b22) + (a23 * b32);
+    this._buffer[oA + 11] = (a20 * b03) + (a21 * b13) + (a22 * b23) + (a23 * b33);
 
     // Row 3
-    this._buffer[12] = (a30 * b00) + (a31 * b10) + (a32 * b20) + (a33 * b30);
-    this._buffer[13] = (a30 * b01) + (a31 * b11) + (a32 * b21) + (a33 * b31);
-    this._buffer[14] = (a30 * b02) + (a31 * b12) + (a32 * b22) + (a33 * b32);
-    this._buffer[15] = (a30 * b03) + (a31 * b13) + (a32 * b23) + (a33 * b33);
+    this._buffer[oA + 12] = (a30 * b00) + (a31 * b10) + (a32 * b20) + (a33 * b30);
+    this._buffer[oA + 13] = (a30 * b01) + (a31 * b11) + (a32 * b21) + (a33 * b31);
+    this._buffer[oA + 14] = (a30 * b02) + (a31 * b12) + (a32 * b22) + (a33 * b32);
+    this._buffer[oA + 15] = (a30 * b03) + (a31 * b13) + (a32 * b23) + (a33 * b33);
 
     return this;
   }
@@ -1270,6 +1217,7 @@ export class Matrix4x4 extends MatrixAbstract {
     0,            0,  2/(n - f),    0,
     (l + r)/(l - r), (b + t)/(b - t), (n + f)/(n - f), 1,
     */
+    return M;
   }
 
   /**
@@ -1277,7 +1225,7 @@ export class Matrix4x4 extends MatrixAbstract {
    * Used for WebGPU, where near/far clip planes correspond to a normalized device coordinate Z range of [0, 1].
    */
   static orthogonalZO(left, right, top, bottom, near, far, M) {
-    this.orthogonal(left, right, top, bottom, near, far, M);
+    M = this.orthogonal(left, right, top, bottom, near, far, M);
 
     // Modify for ZO matrix.
     const nf = 1 / (near - far);
@@ -1290,7 +1238,7 @@ export class Matrix4x4 extends MatrixAbstract {
     0,            0,  1/(n - f),    0,
     (l + r)/(l - r), (b + t)/(b - t), n/(n - f), 1,
     */
-
+    return M;
   }
 
   /**
@@ -1372,8 +1320,8 @@ export class Matrix4x4 extends MatrixAbstract {
     */
   }
 
-  static perspectiveDegrees(fovDegrees, aspect, zNear, zFar) {
-    return this.perspective(Math.toRadians(fovDegrees), aspect, zNear, zFar);
+  static perspectiveDegrees(fovDegrees, aspect, zNear, zFar, M) {
+    return this.perspective(fovDegrees * (Math.PI / 180), aspect, zNear, zFar, M);
   }
 
   /**
@@ -1401,18 +1349,18 @@ export class Matrix4x4 extends MatrixAbstract {
 
     M.set(0, 0, (2 * zNear) / (right - left));
     M.set(1, 1, (2 * zNear) / (top - bottom));
-    M.set(0, 2, A);
-    M.set(1, 2, B);
+    M.set(2, 0, A);
+    M.set(2, 1, B);
     M.set(2, 2, C);
-    M.set(3, 2, -1);
-    M.set(2, 3, D);
+    M.set(2, 3, -1);
+    M.set(3, 2, D);
     return M;
 
     /*
-      (2 * zNear) / (right - left),  0,                            A,  0,
-      0,                             (2 * zNear) / (top - bottom), B,  0,
-      0,                             0,                            C,  D,
-      0,                             0,                            -1, 0
+      (2 * zNear) / (right - left),  0,                            0,  0,
+      0,                             (2 * zNear) / (top - bottom), 0,  0,
+      A,                             B,                            C,  -1,
+      0,                             0,                            D,  0
     */
   }
 
@@ -1432,75 +1380,36 @@ export class Matrix4x4 extends MatrixAbstract {
    */
   static lookAt(cameraPosition, targetPosition, up, M, Minv) {
     // NOTE: Foundry uses a left-hand coordinate system, with y reversed.
-    const zeroPt = HGEOM.HPoint3d.createScratch().zero();
-    const zAxis = cameraPosition.cloneScratch().subtract(targetPosition); // ZAxis = forward.
-    if ( zAxis.almostEqual(zeroPt) ) return { M: this.identity(4), Minv: this.identity(4) };
-    zAxis.normalize();
-
-    const tmpUp = HGEOM.HPoint3d.createScratch();
-    const xAxis = HGEOM.HPoint3d.createScratch().set(1, 0, 0);
-    const yAxis = HGEOM.HPoint3d.createScratch().set(0, 1, 0);
-    if ( zAxis.x || zAxis.y ) {
-      if ( up ) tmpUp.copyFrom(up);
-      else tmpUp.set(0, -1, 1);
-      HGEOM.HPoint3d.crossVectors(tmpUp, zAxis, xAxis); // XAxis = right
-      if ( xAxis.magnitudeSquared() ) xAxis.normalize(); // Don't normalize if 0, 0, 0
-      HGEOM.HPoint3d.crossVectors(zAxis, xAxis, yAxis); // YAxis = up
-    }
-    // Otherwise camera either directly overhead or directly below
-    // Overhead if zAxis.z is positive
-    // xAxis = new Point3d(1, 0, 0);
-    // yAxis = new Point3d(0, 1, 0);
-
     M ||= this.empty();
     Minv ||= this.empty();
+    M.identity();
+    Minv.identity();
 
-    M.set(0, 0, xAxis.x);
-    M.set(0, 1, xAxis.y);
-    M.set(0, 2, xAxis.z);
+    const p = xyz(cameraPosition);
+    const target = xyz(targetPosition);
+    let zAxis = [p[0] - target[0], p[1] - target[1], p[2] - target[2]]; // ZAxis = forward.
+    if ( Math.hypot(...zAxis) < EPSILON ) return { M, Minv };
+    zAxis = normalize3(zAxis);
 
-    M.set(1, 0, yAxis.x);
-    M.set(1, 1, yAxis.y);
-    M.set(1, 2, yAxis.z);
+    let xAxis = cross3(up ? xyz(up) : [0, -1, 1], zAxis); // XAxis = right
+    const vertical = !(zAxis[0] || zAxis[1]); // Camera directly overhead or below.
+    if ( vertical || Math.hypot(...xAxis) < EPSILON ) {
+      // Use a helper axis, made perpendicular to zAxis.
+      const helper = Math.abs(zAxis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const d = dot3(helper, zAxis);
+      xAxis = helper.map((v, i) => v - (d * zAxis[i]));
+    }
+    xAxis = normalize3(xAxis);
+    const axes = [xAxis, cross3(zAxis, xAxis), zAxis]; // Rows: right, up, forward.
 
-    M.set(2, 0, zAxis.x);
-    M.set(2, 1, zAxis.y);
-    M.set(2, 2, zAxis.z);
-
-    M.set(3, 0, cameraPosition.x);
-    M.set(3, 1, cameraPosition.y);
-    M.set(3, 2, cameraPosition.z);
-    M.set(3, 3, 1);
-
-    Minv.set(0, 0, xAxis.x);
-    Minv.set(0, 1, yAxis.x);
-    Minv.set(0, 2, zAxis.x);
-
-    Minv.set(1, 0, xAxis.y);
-    Minv.set(1, 1, yAxis.y);
-    Minv.set(1, 2, zAxis.y);
-
-    Minv.set(2, 0, xAxis.z);
-    Minv.set(2, 1, yAxis.z);
-    Minv.set(2, 2, zAxis.z);
-
-    Minv.set(3, 0, -(xAxis.dot(cameraPosition)));
-    Minv.set(3, 1, -(yAxis.dot(cameraPosition)));
-    Minv.set(3, 2, -(zAxis.dot(cameraPosition)));
-    Minv.set(3, 3, 1);
-
-    /* M
-      xAxis.x, xAxis.y, xAxis.z, 0,
-      yAxis.x, yAxis.y, yAxis.z, 0,
-      zAxis.x, zAxis.y, zAxis.z, 0,
-      cameraPosition.x, cameraPosition.y, cameraPosition.z, 1
-    */
-    /* Minv
-      xAxis.x, yAxis.x, zAxis.x, 0,
-      xAxis.y, yAxis.y, zAxis.y, 0,
-      xAxis.z, yAxis.z, zAxis.z, 0,
-      -(xAxis.dot(cameraPosition)), -(yAxis.dot(cameraPosition)), -(zAxis.dot(cameraPosition)), 1
-    */
+    for ( let i = 0; i < 3; i += 1 ) {
+      for ( let j = 0; j < 3; j += 1 ) {
+        M.set(i, j, axes[i][j]);
+        Minv.set(j, i, axes[i][j]);
+      }
+      M.set(3, i, p[i]);
+      Minv.set(3, i, -dot3(axes[i], p));
+    }
     return { M, Minv };
   }
 
@@ -1583,9 +1492,9 @@ export class Matrix4x4 extends MatrixAbstract {
     [0, 0, z, 0],
     [0, 0, 0, 1]
     */
-    out.set(0, 0, dims.x || 1);
-    out.set(1, 1, dims.y || 1);
-    out.set(2, 2, dims.z || 1);
+    out.set(0, 0, dims.x ?? 1);
+    out.set(1, 1, dims.y ?? 1);
+    out.set(2, 2, dims.z ?? 1);
     return out;
   }
 
@@ -1602,7 +1511,7 @@ export class Matrix4x4 extends MatrixAbstract {
     out ||= this.empty();
     out.identity();
 
-    using txMat = this.empty();
+    const txMat = this.empty();
     if ( dims ) {
       this.scale(dims, txMat);
       out.multiply(txMat);
@@ -1612,7 +1521,7 @@ export class Matrix4x4 extends MatrixAbstract {
       out.multiply(txMat);
     }
     if ( center ) {
-      this.translate(center, txMat);
+      this.translation(center, txMat);
       out.multiply(txMat);
     }
     return out;
@@ -1625,31 +1534,21 @@ export class Matrix4x4 extends MatrixAbstract {
    * @param {Point3d} axis  Axis
    */
   static rotationAngleAxis(angle, axis, out) {
-    axis.normalize(axis);
-
-    let c = Math.cos(angle);
-    let s = Math.sin(angle);
-
-    // Math.cos(Math.PI / 2) ~ 0 but not quite.
-    // Same for Math.sin(Math.PI).
-    if ( c.almostEqual(0) ) c = 0;
-    if ( s.almostEqual(0) ) s = 0;
-
+    const [x, y, z] = normalize3(xyz(axis));
+    const c = snapZero(Math.cos(angle));
+    const s = snapZero(Math.sin(angle));
     const cNeg = 1 - c;
-    const xy = axis.x * axis.y * cNeg;
-    const yz = axis.y * axis.z * cNeg;
-    const xz = axis.x * axis.z * cNeg;
-    const xs = axis.x * s;
-    const ys = axis.y * s;
-    const zs = axis.z * s;
+    const xy = x * y * cNeg;
+    const yz = y * z * cNeg;
+    const xz = x * z * cNeg;
+    const xs = x * s;
+    const ys = y * s;
+    const zs = z * s;
 
     return this.fromRowMajorArray([
-      c + (axis.x * axis.x * cNeg), xy - zs, xz + ys, 0,
-
-      xy + zs, c + (axis.y * axis.y * cNeg), yz - xs, 0,
-
-      xz - ys, yz + xs, c + (axis.z * axis.z * cNeg), 0,
-
+      c + (x * x * cNeg), xy + zs, xz - ys, 0,
+      xy - zs, c + (y * y * cNeg), yz + xs, 0,
+      xz + ys, yz - xs, c + (z * z * cNeg), 0,
       0, 0, 0, 1
     ], 4, 4, out);
   }
@@ -1668,13 +1567,9 @@ function rotationX(angle, out) {
   out.identity();
   if ( !angle ) return out;
 
-  let c = Math.cos(angle);
-  let s = Math.sin(angle);
-
-  // Math.cos(Math.PI / 2) ~ 0 but not quite.
-  // Same for Math.sin(Math.PI).
-  if ( c.almostEqual(0) ) c = 0;
-  if ( s.almostEqual(0) ) s = 0;
+  // Math.cos(Math.PI / 2) ~ 0 but not quite. Same for Math.sin(Math.PI).
+  const c = snapZero(Math.cos(angle));
+  const s = snapZero(Math.sin(angle));
 
   /*
   [1, 0, 0, 0],
@@ -1704,28 +1599,24 @@ function rotationY(angle, out) {
   out.identity();
   if ( !angle ) return out;
 
-  let c = Math.cos(angle);
-  let s = Math.sin(angle);
-
-  // Math.cos(Math.PI / 2) ~ 0 but not quite.
-  // Same for Math.sin(Math.PI).
-  if ( c.almostEqual(0) ) c = 0;
-  if ( s.almostEqual(0) ) s = 0;
+  // Math.cos(Math.PI / 2) ~ 0 but not quite. Same for Math.sin(Math.PI).
+  const c = snapZero(Math.cos(angle));
+  const s = snapZero(Math.sin(angle));
 
   /*
-  [c, 0, s, 0],
+  [c, 0, -s, 0],
   [0, 1, 0, 0],
-  [-s, 0, c, 0],
+  [s, 0, c, 0],
   [0, 0, 0, 1]
 
-  [c, 0, s],
+  [c, 0, -s],
   [0, 1, 0],
-  [-s, 0, c]
+  [s, 0, c]
   */
   out.set(0, 0, c);
   out.set(2, 2, c);
-  out.set(2, 0, -s);
-  out.set(0, 2, s);
+  out.set(2, 0, s);
+  out.set(0, 2, -s);
   return out;
 }
 
@@ -1739,13 +1630,9 @@ function rotationZ(angle, out) {
   out.identity();
   if ( !angle ) return out;
 
-  let c = Math.cos(angle);
-  let s = Math.sin(angle);
-
-  // Math.cos(Math.PI / 2) ~ 0 but not quite.
-  // Same for Math.sin(Math.PI).
-  if ( c.almostEqual(0) ) c = 0;
-  if ( s.almostEqual(0) ) s = 0;
+  // Math.cos(Math.PI / 2) ~ 0 but not quite. Same for Math.sin(Math.PI).
+  const c = snapZero(Math.cos(angle));
+  const s = snapZero(Math.sin(angle));
 
   /*
     [c, s, 0, 0],
@@ -1782,12 +1669,32 @@ function rotationXYZ(angles, out) {
       : out.identity();                                  /* eslint-disable-line indent */
 
   if ( angleX && angleY ) {
-    using rotY = out.constructor.rotationY(angleY);
+    const rotY = out.constructor.rotationY(angleY);
     out = out.multiply(rotY); // Cannot pass out matrix as tmp if it is rot.
   }
   if ( (angleX || angleY) && angleZ ) {
-    using rotZ = out.constructor.rotationZ(angleZ);
+    const rotZ = out.constructor.rotationZ(angleZ);
     out = out.multiply(rotZ);
   }
   return out;
+}
+
+// ----- NOTE: 3d vector helpers ----- //
+
+// Cartesian [x, y, z] of a homogeneous point or any {x, y, z} object.
+function xyz(p) { return [p.x, p.y, p.z ?? 0]; }
+
+function dot3(a, b) { return (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]); }
+
+function cross3(a, b) {
+  return [
+    (a[1] * b[2]) - (a[2] * b[1]),
+    (a[2] * b[0]) - (a[0] * b[2]),
+    (a[0] * b[1]) - (a[1] * b[0])
+  ];
+}
+
+function normalize3(a) {
+  const mag = Math.hypot(...a);
+  return mag ? a.map(v => v / mag) : a;
 }

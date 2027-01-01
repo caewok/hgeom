@@ -13,7 +13,7 @@ No classes. Only numbers and (array, offset)
 */
 
 /**
- * Multiply point by row-major 3x3 matrix.
+ * Multiply a row vector by a row-major 3x3 matrix: p • M.
  * @param {TypedArray} m      Matrix
  * @param {number} mo         Offset for start of matrix in array
  * @param {number} x          X coordinate
@@ -21,9 +21,9 @@ No classes. Only numbers and (array, offset)
  * @param {number} w          W coordinate
  * @returns {number}
  */
-export const mulX = (m, mo, x, y, w) => (m[mo] * x) + (m[mo + 1] * y) + (m[mo + 2] * w);
-export const mulY = (m, mo, x, y, w) => (m[mo + 3] * x )+ (m[mo + 4] * y) + (m[mo + 5] * w);
-export const mulW = (m, mo, x, y, w) => (m[mo + 6] * x) + (m[mo + 7] * y) + (m[mo + 8] * w);
+export const mulX = (m, mo, x, y, w) => (x * m[mo]) + (y * m[mo + 3]) + (w * m[mo + 6]);
+export const mulY = (m, mo, x, y, w) => (x * m[mo + 1]) + (y * m[mo + 4]) + (w * m[mo + 7]);
+export const mulW = (m, mo, x, y, w) => (x * m[mo + 2]) + (y * m[mo + 5]) + (w * m[mo + 8]);
 
 /**
  * Transform a 2d homogenous point by a 3x3 matrix.

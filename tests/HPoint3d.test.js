@@ -88,8 +88,8 @@ describe("HPoint3d math", () => {
 });
 
 describe("HPoint3d transform", () => {
-  it("translates with a row-major 4x4 matrix (kernel convention)", () => {
-    const m = [1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 30, 0, 0, 0, 1];
+  it("translates with a row-major, row-vector 4x4 matrix", () => {
+    const m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1];
     const pt = HPoint3d.build(0, 0, 0).transform(m);
     assert.deepEqual([pt.x, pt.y, pt.z, pt.w], [10, 20, 30, 1]);
   });

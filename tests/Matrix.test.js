@@ -68,8 +68,7 @@ describe("Matrix row and column manipulation", () => {
 });
 
 describe("Matrix transformations", () => {
-  // Matrix.js puts translation in the last row (row vectors). The point kernels use column
-  // vectors. See the Matrix.translation tests in the HPoint test files.
+  // Row vectors: translation is in the last row.
   it("creates a translation matrix", () => {
     const mat = Matrix4x4.translation({ x: 5, y: 10, z: 15 });
     assert.deepEqual([mat.get(3, 0), mat.get(3, 1), mat.get(3, 2)], [5, 10, 15]);
